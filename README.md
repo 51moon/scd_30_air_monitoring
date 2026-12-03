@@ -46,7 +46,8 @@ I2C addresses: SCD30 `0x61`, SH1106 `0x3C` (some modules: `0x3D`).
    git clone git@github.com:51moon/scd_30_air_monitoring.git ~/scd_30_air_monitoring
    cd ~/scd_30_air_monitoring
    python3 -m venv .venv
-   .venv/bin/pip install -r requirements.txt
+   source .venv/bin/activate
+   pip install -r requirements.txt
    ```
 
    On 32-bit Raspberry Pi OS, wheels (e.g. Pillow) are fetched from
@@ -55,7 +56,7 @@ I2C addresses: SCD30 `0x61`, SH1106 `0x3C` (some modules: `0x3D`).
 4. Test run:
 
    ```bash
-   .venv/bin/python air_monitor.py -v
+   python air_monitor.py -v
    ```
 
    The user must be in the `i2c` group (`sudo usermod -aG i2c $USER`, then log in again).
@@ -89,7 +90,12 @@ journalctl -u air-monitor -f
 
 ```bash
 cp air-monitor.service air-monitor.local.service
-sed -i "s/^User=pi/User=$USER/; s#/home/pi/#$HOME/#g" air-monitor.local.service
+```
+
+Edit `air-monitor.local.service` and adapt `User=`, `WorkingDirectory=` and
+`ExecStart=` to your user and repo path, then install it:
+
+```bash
 sudo cp air-monitor.local.service /etc/systemd/system/air-monitor.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now air-monitor
