@@ -1,0 +1,14 @@
+[Unit]
+Description=SCD30 air quality display on SH1106 OLED
+After=multi-user.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/scd_30_air_monitoring
+ExecStart=/home/pi/scd_30_air_monitoring/.venv/bin/python air_monitor.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
