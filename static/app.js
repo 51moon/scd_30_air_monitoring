@@ -2,7 +2,9 @@
 // simple SVG line charts (no external libraries, works offline).
 "use strict";
 
-const REFRESH_MS = 60 * 1000;
+// /api/latest is a single-row query, cheap enough to poll often; the charts
+// are only reloaded when it reports a new measurement row
+const POLL_MS = 5 * 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -225,15 +227,20 @@ function renderCharts() {
   });
 }
 
-async function refresh() {
+let lastTs = null;
+
+// Reload the tiles, and the charts whenever a new measurement has been
+// stored since the last load (or always, with force).
+async function refresh(force) {
   try {
-    const [latest, data] = await Promise.all([
-      getJSON("/api/latest"),
-      getJSON(`/api/data?range=${currentRange}`),
-    ]);
+    const latest = await getJSON("/api/latest");
     renderLatest(latest);
-    lastData = data;
-    renderCharts();
+    const ts = latest ? latest.ts : null;
+    if (force || ts !== lastTs) {
+      lastData = await getJSON(`/api/data?range=${currentRange}`);
+      lastTs = ts;
+      renderCharts();
+    }
   } catch (e) {
     document.getElementById("updated").textContent = `Error: ${e.message}`;
   }
@@ -246,7 +253,7 @@ function selectRange(range) {
     b.classList.toggle("active", b.dataset.range === range);
   }
   document.getElementById("export").href = `/api/export.csv?range=${range}`;
-  refresh();
+  refresh(true);
 }
 
 document.getElementById("ranges").addEventListener("click", (ev) => {
@@ -259,4 +266,5 @@ window.addEventListener("resize", () => {
 });
 
 selectRange(currentRange);
-setInterval(refresh, REFRESH_MS);
+setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

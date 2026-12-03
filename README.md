@@ -134,12 +134,14 @@ The Pi Zero has no real-time clock: readings are only stored once the system
 clock has been set via NTP (a warning is logged until then).
 
 `dashboard.py` serves a web page with the current values and charts
-(mean as line, min–max as shaded band; 6 h to 1 year, CSV export) on
+(mean as line, min–max as shaded band; 1 h to 1 year, CSV export) on
 port 8080. For longer ranges the data is combined into coarser steps
 (mean of the means, lowest minimum, highest maximum). It opens the database read-only
 and runs as its own service, so the display keeps working if it fails.
 No internet connection is needed; the charts are plain SVG without
 external libraries.
+
+![Web dashboard (24 h view)](docs/dashboard.png)
 
 Test run (after `pip install -r requirements.txt`):
 
@@ -202,7 +204,8 @@ sudo systemctl restart air-monitor
 
 ## CO2 rating
 
-Based on the guidance of the German Environment Agency (UBA):
+Based on the [guidance of the German Environment Agency (UBA)](https://www.umweltbundesamt.de/system/files/medien/pdfs/kohlendioxid_2008.pdf)
+(*Gesundheitliche Bewertung von Kohlendioxid in der Innenraumluft*, 2008, in German):
 
 | CO2 (ppm)   | Display      |
 |-------------|--------------|
