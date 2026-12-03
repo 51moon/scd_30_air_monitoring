@@ -2,7 +2,9 @@
 
 Simple indoor air quality display: a Raspberry Pi (32-bit Raspberry Pi OS)
 reads CO2, temperature and relative humidity from a **Sensirion SCD30** and
-shows them on an **SH1106 OLED** (128x64, I2C).
+shows them on an **SH1106 OLED** (128x64, I2C). Optionally the readings are
+stored in an **SQLite** database and shown on a **web dashboard** in the local
+network.
 
 ![Display preview](docs/preview.png)
 
@@ -71,6 +73,8 @@ I2C addresses: SCD30 `0x61`, SH1106 `0x3C` (some modules: `0x3D`).
 | `--interval`      | SCD30 measurement interval in s                   | `2`     |
 | `--altitude`      | Altitude above sea level in m (CO2 compensation)  | –       |
 | `--temp-offset`   | Temperature offset in °C (self-heating)           | –       |
+| `--db`            | SQLite database for storing measurements          | –       |
+| `--log-interval`  | Averaging interval for the database in s          | `60`    |
 | `-v`              | Log measurements                                  | off     |
 
 ## Autostart (systemd)
@@ -101,6 +105,68 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now air-monitor
 journalctl -u air-monitor -f
 ```
+
+## Database and dashboard
+
+```mermaid
+flowchart LR
+    subgraph pi["Raspberry Pi Zero"]
+        subgraph mon["air-monitor.service"]
+            scd30["SCD30<br/>CO2 · T · RH<br/>every 2 s"] --> oled["SH1106 OLED"]
+            scd30 --> agg["1-minute aggregation<br/>mean · min · max"]
+        end
+        agg -->|"write, once a minute"| db[("SQLite (WAL)<br/>data/air.db")]
+        subgraph dash["air-dashboard.service"]
+            web["Flask / waitress :8080<br/>GET / → index.html + SVG charts<br/>GET /api/latest<br/>GET /api/data?range=24h<br/>GET /api/export.csv"]
+        end
+        db -->|"read-only"| web
+    end
+    browser["Browser in the LAN<br/>(phone / PC)"] -->|HTTP| web
+```
+
+With `--db data/air.db` (set in `air-monitor.service`), `air_monitor.py`
+collects the readings over `--log-interval` seconds (default 60) and writes
+one row per interval with mean, minimum and maximum of CO2, temperature and
+humidity. That is about 50 MB per year, written once a minute to spare the
+SD card.
+
+The Pi Zero has no real-time clock: readings are only stored once the system
+clock has been set via NTP (a warning is logged until then).
+
+`dashboard.py` serves a web page with the current values and charts
+(mean as line, min–max as shaded band; 6 h to 1 year, CSV export) on
+port 8080. For longer ranges the data is combined into coarser steps
+(mean of the means, lowest minimum, highest maximum). It opens the database read-only
+and runs as its own service, so the display keeps working if it fails.
+No internet connection is needed; the charts are plain SVG without
+external libraries.
+
+Test run (after `pip install -r requirements.txt`):
+
+```bash
+python dashboard.py --db data/air.db
+```
+
+Then open `http://<pi-hostname>:8080` in a browser in the same network.
+The dashboard has no login: only use it in a trusted home network.
+
+Autostart, analogous to `air-monitor.service` (adapt user and path if needed,
+e.g. via `air-dashboard.local.service`):
+
+```bash
+sudo cp air-dashboard.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now air-dashboard
+journalctl -u air-dashboard -f
+```
+
+API endpoints:
+
+| Endpoint                         | Content                                     |
+|----------------------------------|---------------------------------------------|
+| `/api/latest`                    | latest stored row                           |
+| `/api/data?range=24h`            | time series (`6h`, `24h`, `7d`, `30d`, `1y`) |
+| `/api/export.csv?range=30d`      | stored rows of the range as CSV             |
 
 ## CO2 rating
 

@@ -1,3 +1,5 @@
 luma.oled>=3.12
 scd30-i2c>=0.0.6
 Pillow
+flask>=3.0
+waitress>=3.0

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Raumluft</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Raumluft</h1>
+    <span id="updated" class="muted">lade …</span>
+  </header>
+
+  <section class="tiles">
+    <div class="tile" id="tile-co2">
+      <div class="label">CO₂</div>
+      <div class="value"><span id="v-co2">–</span> <small>ppm</small></div>
+      <div class="rating" id="v-rating">&nbsp;</div>
+    </div>
+    <div class="tile">
+      <div class="label">Temperatur</div>
+      <div class="value"><span id="v-temp">–</span> <small>°C</small></div>
+    </div>
+    <div class="tile">
+      <div class="label">Luftfeuchte</div>
+      <div class="value"><span id="v-rh">–</span> <small>% rF</small></div>
+    </div>
+  </section>
+
+  <nav class="ranges" id="ranges">
+    <button data-range="6h">6 h</button>
+    <button data-range="24h">24 h</button>
+    <button data-range="7d">7 Tage</button>
+    <button data-range="30d">30 Tage</button>
+    <button data-range="1y">1 Jahr</button>
+    <a id="export" class="export" href="/api/export.csv?range=24h">CSV</a>
+  </nav>
+
+  <section class="chart-card">
+    <h2>CO₂ <small class="muted">ppm</small></h2>
+    <div class="chart" id="chart-co2"></div>
+  </section>
+  <section class="chart-card">
+    <h2>Temperatur <small class="muted">°C</small></h2>
+    <div class="chart" id="chart-temp"></div>
+  </section>
+  <section class="chart-card">
+    <h2>Luftfeuchte <small class="muted">% rF</small></h2>
+    <div class="chart" id="chart-rh"></div>
+  </section>
+
+  <footer class="muted">Linie: Mittelwert, Fläche: Minimum bis Maximum. Bewertung nach UBA: &lt; 1000 ppm gut · 1000–2000 lüften · &gt; 2000 schlecht</footer>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
