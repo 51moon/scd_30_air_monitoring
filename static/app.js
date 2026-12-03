@@ -4,8 +4,8 @@
 
 const REFRESH_MS = 60 * 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
-const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const RANGES = ["6h", "24h", "7d", "30d", "1y"];
 let currentRange = RANGES.includes(localStorage.getItem("range")) ? localStorage.getItem("range") : "24h";
@@ -14,9 +14,9 @@ let lastData = null;
 // ---------------------------------------------------------------- helpers
 
 function co2Rating(ppm) {
-  if (ppm < 1000) return ["good", "gut"];
-  if (ppm < 2000) return ["warn", "lüften!"];
-  return ["bad", "schlecht"];
+  if (ppm < 1000) return ["good", "good"];
+  if (ppm < 2000) return ["warn", "ventilate!"];
+  return ["bad", "poor"];
 }
 
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -24,7 +24,7 @@ const pad2 = (n) => String(n).padStart(2, "0");
 function fmtTime(ts, withDate) {
   const d = new Date(ts * 1000);
   const t = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  return withDate ? `${WEEKDAYS[d.getDay()]} ${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}. ${t}` : t;
+  return withDate ? `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${t}` : t;
 }
 
 function el(name, attrs, parent) {
@@ -69,7 +69,7 @@ function timeTicks(t0, t1, maxTicks) {
       ? Math.round((ts - new Date(2024, 0, 1).getTime() / 1000) / D) % (step / D) === 0
       : d.getHours() % (step / H) === 0;
     if (ts >= t0 && ok) {
-      ticks.push([ts, step >= D ? `${WEEKDAYS[d.getDay()]} ${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.`
+      ticks.push([ts, step >= D ? `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
                                 : `${pad2(d.getHours())}:00`]);
     }
     if (step >= D) d.setDate(d.getDate() + 1); else d.setHours(d.getHours() + 1);
@@ -93,7 +93,7 @@ function drawChart(container, opts) {
   if (!opts.ts.length) {
     const div = document.createElement("div");
     div.className = "empty";
-    div.textContent = "Keine Daten in diesem Zeitraum";
+    div.textContent = "No data in this time range";
     container.appendChild(div);
     return;
   }
@@ -187,7 +187,7 @@ async function getJSON(url) {
 
 function renderLatest(latest) {
   const upd = document.getElementById("updated");
-  if (!latest) { upd.textContent = "noch keine Messwerte"; return; }
+  if (!latest) { upd.textContent = "no measurements yet"; return; }
   document.getElementById("v-co2").textContent = Math.round(latest.co2);
   document.getElementById("v-temp").textContent = latest.temp.toFixed(1);
   document.getElementById("v-rh").textContent = latest.rh.toFixed(0);
@@ -195,7 +195,7 @@ function renderLatest(latest) {
   document.getElementById("tile-co2").className = `tile ${cls}`;
   document.getElementById("v-rating").textContent = text;
   const age = Date.now() / 1000 - latest.ts;
-  upd.textContent = `Stand ${fmtTime(latest.ts, age > 86400)}` + (age > 600 ? " (veraltet!)" : "");
+  upd.textContent = `Updated ${fmtTime(latest.ts, age > 86400)}` + (age > 600 ? " (stale!)" : "");
 }
 
 function renderCharts() {
@@ -231,7 +231,7 @@ async function refresh() {
     lastData = data;
     renderCharts();
   } catch (e) {
-    document.getElementById("updated").textContent = `Fehler: ${e.message}`;
+    document.getElementById("updated").textContent = `Error: ${e.message}`;
   }
 }
 

@@ -150,8 +150,11 @@ python dashboard.py --db data/air.db
 Then open `http://<pi-hostname>:8080` in a browser in the same network.
 The dashboard has no login: only use it in a trusted home network.
 
-Autostart, analogous to `air-monitor.service` (adapt user and path if needed,
-e.g. via `air-dashboard.local.service`):
+### Autostart of the dashboard (systemd)
+
+The dashboard runs as a second service, `air-dashboard.service`, next to
+`air-monitor.service`. Like that one, it assumes the user `pi` and the repo
+in `/home/pi/scd_30_air_monitoring`. If that matches your setup:
 
 ```bash
 sudo cp air-dashboard.service /etc/systemd/system/
@@ -160,7 +163,36 @@ sudo systemctl enable --now air-dashboard
 journalctl -u air-dashboard -f
 ```
 
-API endpoints:
+**Different user or path:** create a local copy (ignored by git, see
+[Autostart](#autostart-systemd)):
+
+```bash
+cp air-dashboard.service air-dashboard.local.service
+```
+
+Edit `air-dashboard.local.service` and adapt `User=`, `WorkingDirectory=`
+and `ExecStart=`, then install it under the regular name:
+
+```bash
+sudo cp air-dashboard.local.service /etc/systemd/system/air-dashboard.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now air-dashboard
+journalctl -u air-dashboard -f
+```
+
+**Both services must use the same database file.** `air-monitor.service`
+writes to `data/air.db` (via `--db data/air.db` in `ExecStart=`), and
+`air-dashboard.service` reads it (also `--db data/air.db`). The path is
+relative to `WorkingDirectory=`. If you use an older
+`air-monitor.local.service` without `--db`, add it there, copy it to
+`/etc/systemd/system/air-monitor.service` again and restart:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart air-monitor
+```
+
+### API endpoints
 
 | Endpoint                         | Content                                     |
 |----------------------------------|---------------------------------------------|
