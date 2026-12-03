@@ -7,7 +7,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const RANGES = ["6h", "24h", "7d", "30d", "1y"];
+const RANGES = ["1h", "2h", "6h", "24h", "2d", "7d", "30d", "1y"];
 let currentRange = RANGES.includes(localStorage.getItem("range")) ? localStorage.getItem("range") : "24h";
 let lastData = null;
 
@@ -44,7 +44,7 @@ function niceStep(span, count) {
 
 // time ticks aligned to local hours / days / months
 function timeTicks(t0, t1, maxTicks) {
-  const H = 3600, D = 86400;
+  const M = 60, H = 3600, D = 86400;
   const span = t1 - t0;
   const ticks = [];
   if (span > 60 * D) {                                   // months
@@ -58,21 +58,25 @@ function timeTicks(t0, t1, maxTicks) {
     }
     return ticks;
   }
-  const steps = [H, 2 * H, 3 * H, 6 * H, 12 * H, D, 2 * D, 5 * D, 7 * D];
+  const steps = [10 * M, 15 * M, 30 * M, H, 2 * H, 3 * H, 6 * H, 12 * H, D, 2 * D, 5 * D, 7 * D];
   const step = steps.find((s) => span / s <= maxTicks) || 7 * D;
   const d = new Date(t0 * 1000);
-  d.setMinutes(0, 0, 0);
+  d.setSeconds(0, 0);
+  if (step >= H) d.setMinutes(0);
   if (step >= D) d.setHours(0);
   while (d.getTime() / 1000 <= t1) {
     const ts = d.getTime() / 1000;
     const ok = step >= D
       ? Math.round((ts - new Date(2024, 0, 1).getTime() / 1000) / D) % (step / D) === 0
-      : d.getHours() % (step / H) === 0;
+      : step >= H ? d.getHours() % (step / H) === 0
+      : d.getMinutes() % (step / M) === 0;
     if (ts >= t0 && ok) {
       ticks.push([ts, step >= D ? `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
-                                : `${pad2(d.getHours())}:00`]);
+                                : `${d.getHours() === 0 && d.getMinutes() === 0 && span > 12 * H ? WEEKDAYS[d.getDay()] + " " : ""}${pad2(d.getHours())}:${pad2(d.getMinutes())}`]);
     }
-    if (step >= D) d.setDate(d.getDate() + 1); else d.setHours(d.getHours() + 1);
+    if (step >= D) d.setDate(d.getDate() + 1);
+    else if (step >= H) d.setHours(d.getHours() + 1);
+    else d.setMinutes(d.getMinutes() + 1);
   }
   return ticks;
 }

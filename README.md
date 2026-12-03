@@ -197,7 +197,7 @@ sudo systemctl restart air-monitor
 | Endpoint                         | Content                                     |
 |----------------------------------|---------------------------------------------|
 | `/api/latest`                    | latest stored row                           |
-| `/api/data?range=24h`            | time series (`6h`, `24h`, `7d`, `30d`, `1y`) |
+| `/api/data?range=24h`            | time series (`1h`, `2h`, `6h`, `24h`, `2d`, `7d`, `30d`, `1y`) |
 | `/api/export.csv?range=30d`      | stored rows of the range as CSV             |
 
 ## CO2 rating

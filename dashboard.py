@@ -23,8 +23,11 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 # range name -> (duration in s, aggregation step in s); keeps every
 # response at roughly 1500 points or fewer
 RANGES = {
+    "1h":  (3600, 60),
+    "2h":  (2 * 3600, 60),
     "6h":  (6 * 3600, 60),
     "24h": (24 * 3600, 60),
+    "2d":  (2 * 86400, 120),
     "7d":  (7 * 86400, 600),
     "30d": (30 * 86400, 1800),
     "1y":  (365 * 86400, 21600),
