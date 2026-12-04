@@ -15,11 +15,30 @@ Both devices share I2C bus 1.
 | Signal | Pi pin        | SCD30 | SH1106 |
 |--------|---------------|-------|--------|
 | 3.3 V  | Pin 1         | VIN   | VCC    |
-| GND    | Pin 6         | GND   | GND    |
+| GND    | Pin 9         | GND   | GND    |
 | SDA    | Pin 3 (GPIO2) | SDA   | SDA    |
 | SCL    | Pin 5 (GPIO3) | SCL   | SCL    |
 
 I2C addresses: SCD30 `0x61`, SH1106 `0x3C` (some modules: `0x3D`).
+
+![Wiring plan](docs/wiring.svg)
+
+The diagram is generated from [`docs/wiring.yml`](docs/wiring.yml) with
+[WireViz](https://github.com/wireviz/WireViz) (`pip install wireviz`, needs
+Graphviz). After changing the YAML, re-render it:
+
+```bash
+wireviz -f s docs/wiring.yml
+```
+
+Notes:
+
+- The Pi has 1.8 kΩ pull-up resistors on SDA/SCL, so no external pull-ups
+  are needed.
+- Use 3.3 V, not 5 V: the Pi's I2C pins are not 5 V tolerant, and some OLED
+  modules pull SDA/SCL up to their supply voltage.
+- Keep the I2C wires short: long lines make the SCD30's clock stretching
+  even less reliable.
 
 ## Setup on the Pi
 
@@ -109,7 +128,7 @@ journalctl -u air-monitor -f
 ## Database and dashboard
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph pi["Raspberry Pi Zero"]
         subgraph mon["air-monitor.service"]
             scd30["SCD30<br/>CO2 · T · RH<br/>every 2 s"] --> oled["SH1106 OLED"]
@@ -185,27 +204,19 @@ journalctl -u air-dashboard -f
 **Both services must use the same database file.** `air-monitor.service`
 writes to `data/air.db` (via `--db data/air.db` in `ExecStart=`), and
 `air-dashboard.service` reads it (also `--db data/air.db`). The path is
-relative to `WorkingDirectory=`. If you use an older
-`air-monitor.local.service` without `--db`, add it there, copy it to
-`/etc/systemd/system/air-monitor.service` again and restart:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl restart air-monitor
-```
+relative to `WorkingDirectory=`.
 
 ### API endpoints
 
 | Endpoint                         | Content                                     |
 |----------------------------------|---------------------------------------------|
 | `/api/latest`                    | latest stored row                           |
-| `/api/data?range=24h`            | time series (`1h`, `2h`, `6h`, `24h`, `2d`, `7d`, `30d`, `1y`) |
+| `/api/data?range=24h`            | time series (`1h`, `2h`, `6h`, `12h`, `24h`, `2d`, `7d`, `30d`, `1y`) |
 | `/api/export.csv?range=30d`      | stored rows of the range as CSV             |
 
 ## CO2 rating
 
-Based on the [guidance of the German Environment Agency (UBA)](https://www.umweltbundesamt.de/system/files/medien/pdfs/kohlendioxid_2008.pdf)
-(*Gesundheitliche Bewertung von Kohlendioxid in der Innenraumluft*, 2008, in German):
+Based on the [guidance of the German Environment Agency (UBA)](https://www.umweltbundesamt.de/system/files/medien/pdfs/kohlendioxid_2008.pdf):
 
 | CO2 (ppm)   | Display      |
 |-------------|--------------|

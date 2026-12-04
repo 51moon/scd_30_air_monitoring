@@ -9,7 +9,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const RANGES = ["1h", "2h", "6h", "24h", "2d", "7d", "30d", "1y"];
+const RANGES = ["1h", "2h", "6h", "12h", "24h", "2d", "7d", "30d", "1y"];
 let currentRange = RANGES.includes(localStorage.getItem("range")) ? localStorage.getItem("range") : "24h";
 let lastData = null;
 
