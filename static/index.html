@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Indoor Air</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Indoor Air</h1>
+    <span id="updated" class="muted">loading …</span>
+  </header>
+
+  <section class="tiles">
+    <div class="tile" id="tile-co2">
+      <div class="label">CO₂</div>
+      <div class="value"><span id="v-co2">–</span> <small>ppm</small></div>
+      <div class="rating" id="v-rating">&nbsp;</div>
+    </div>
+    <div class="tile">
+      <div class="label">Temperature</div>
+      <div class="value"><span id="v-temp">–</span> <small>°C</small></div>
+    </div>
+    <div class="tile">
+      <div class="label">Humidity</div>
+      <div class="value"><span id="v-rh">–</span> <small>% RH</small></div>
+    </div>
+  </section>
+
+  <nav class="ranges" id="ranges">
+    <button data-range="1h">1 h</button>
+    <button data-range="2h">2 h</button>
+    <button data-range="6h">6 h</button>
+    <button data-range="12h">12 h</button>
+    <button data-range="24h">24 h</button>
+    <button data-range="2d">2 days</button>
+    <button data-range="7d">7 days</button>
+    <button data-range="30d">30 days</button>
+    <button data-range="1y">1 year</button>
+    <a id="export" class="export" href="/api/export.csv?range=24h">CSV</a>
+  </nav>
+
+  <section class="chart-card">
+    <h2>CO₂ <small class="muted">ppm</small></h2>
+    <div class="chart" id="chart-co2"></div>
+  </section>
+  <section class="chart-card">
+    <h2>Temperature <small class="muted">°C</small></h2>
+    <div class="chart" id="chart-temp"></div>
+  </section>
+  <section class="chart-card">
+    <h2>Humidity <small class="muted">% RH</small></h2>
+    <div class="chart" id="chart-rh"></div>
+  </section>
+
+  <footer class="muted">Line: mean, band: minimum to maximum. CO₂ rating per German Environment Agency (UBA): &lt; 1000 ppm good · 1000–2000 ventilate · &gt; 2000 poor</footer>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

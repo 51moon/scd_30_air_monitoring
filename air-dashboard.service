@@ -1,0 +1,15 @@
+[Unit]
+Description=Web dashboard for the SCD30 air quality measurements
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/scd_30_air_monitoring
+ExecStart=/home/pi/scd_30_air_monitoring/.venv/bin/python dashboard.py --db data/air.db --port 8080
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

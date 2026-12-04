@@ -2,7 +2,9 @@
 
 Simple indoor air quality display: a Raspberry Pi (32-bit Raspberry Pi OS)
 reads CO2, temperature and relative humidity from a **Sensirion SCD30** and
-shows them on an **SH1106 OLED** (128x64, I2C).
+shows them on an **SH1106 OLED** (128x64, I2C). Optionally the readings are
+stored in an **SQLite** database and shown on a **web dashboard** in the local
+network.
 
 ![Display preview](docs/preview.png)
 
@@ -13,11 +15,30 @@ Both devices share I2C bus 1.
 | Signal | Pi pin        | SCD30 | SH1106 |
 |--------|---------------|-------|--------|
 | 3.3 V  | Pin 1         | VIN   | VCC    |
-| GND    | Pin 6         | GND   | GND    |
+| GND    | Pin 9         | GND   | GND    |
 | SDA    | Pin 3 (GPIO2) | SDA   | SDA    |
 | SCL    | Pin 5 (GPIO3) | SCL   | SCL    |
 
 I2C addresses: SCD30 `0x61`, SH1106 `0x3C` (some modules: `0x3D`).
+
+![Wiring plan](docs/wiring.svg)
+
+The diagram is generated from [`docs/wiring.yml`](docs/wiring.yml) with
+[WireViz](https://github.com/wireviz/WireViz) (`pip install wireviz`, needs
+Graphviz). After changing the YAML, re-render it:
+
+```bash
+wireviz -f s docs/wiring.yml
+```
+
+Notes:
+
+- The Pi has 1.8 kΩ pull-up resistors on SDA/SCL, so no external pull-ups
+  are needed.
+- Use 3.3 V, not 5 V: the Pi's I2C pins are not 5 V tolerant, and some OLED
+  modules pull SDA/SCL up to their supply voltage.
+- Keep the I2C wires short: long lines make the SCD30's clock stretching
+  even less reliable.
 
 ## Setup on the Pi
 
@@ -71,6 +92,8 @@ I2C addresses: SCD30 `0x61`, SH1106 `0x3C` (some modules: `0x3D`).
 | `--interval`      | SCD30 measurement interval in s                   | `2`     |
 | `--altitude`      | Altitude above sea level in m (CO2 compensation)  | –       |
 | `--temp-offset`   | Temperature offset in °C (self-heating)           | –       |
+| `--db`            | SQLite database for storing measurements          | –       |
+| `--log-interval`  | Averaging interval for the database in s          | `60`    |
 | `-v`              | Log measurements                                  | off     |
 
 ## Autostart (systemd)
@@ -102,9 +125,98 @@ sudo systemctl enable --now air-monitor
 journalctl -u air-monitor -f
 ```
 
+## Database and dashboard
+
+```mermaid
+flowchart TB
+    subgraph pi["Raspberry Pi Zero"]
+        subgraph mon["air-monitor.service"]
+            scd30["SCD30<br/>CO2 · T · RH<br/>every 2 s"] --> oled["SH1106 OLED"]
+            scd30 --> agg["1-minute aggregation<br/>mean · min · max"]
+        end
+        agg -->|"write, once a minute"| db[("SQLite (WAL)<br/>data/air.db")]
+        subgraph dash["air-dashboard.service"]
+            web["Flask / waitress :8080<br/>GET / → index.html + SVG charts<br/>GET /api/latest<br/>GET /api/data?range=24h<br/>GET /api/export.csv"]
+        end
+        db -->|"read-only"| web
+    end
+    browser["Browser in the LAN<br/>(phone / PC)"] -->|HTTP| web
+```
+
+With `--db data/air.db` (set in `air-monitor.service`), `air_monitor.py`
+collects the readings over `--log-interval` seconds (default 60) and writes
+one row per interval with mean, minimum and maximum of CO2, temperature and
+humidity. That is about 50 MB per year, written once a minute to spare the
+SD card.
+
+The Pi Zero has no real-time clock: readings are only stored once the system
+clock has been set via NTP (a warning is logged until then).
+
+`dashboard.py` serves a web page with the current values and charts
+(mean as line, min–max as shaded band; 1 h to 1 year, CSV export) on
+port 8080. For longer ranges the data is combined into coarser steps
+(mean of the means, lowest minimum, highest maximum). It opens the database read-only
+and runs as its own service, so the display keeps working if it fails.
+No internet connection is needed; the charts are plain SVG without
+external libraries.
+
+![Web dashboard (24 h view)](docs/dashboard.png)
+
+Test run (after `pip install -r requirements.txt`):
+
+```bash
+python dashboard.py --db data/air.db
+```
+
+Then open `http://<pi-hostname>:8080` in a browser in the same network.
+The dashboard has no login: only use it in a trusted home network.
+
+### Autostart of the dashboard (systemd)
+
+The dashboard runs as a second service, `air-dashboard.service`, next to
+`air-monitor.service`. Like that one, it assumes the user `pi` and the repo
+in `/home/pi/scd_30_air_monitoring`. If that matches your setup:
+
+```bash
+sudo cp air-dashboard.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now air-dashboard
+journalctl -u air-dashboard -f
+```
+
+**Different user or path:** create a local copy (ignored by git, see
+[Autostart](#autostart-systemd)):
+
+```bash
+cp air-dashboard.service air-dashboard.local.service
+```
+
+Edit `air-dashboard.local.service` and adapt `User=`, `WorkingDirectory=`
+and `ExecStart=`, then install it under the regular name:
+
+```bash
+sudo cp air-dashboard.local.service /etc/systemd/system/air-dashboard.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now air-dashboard
+journalctl -u air-dashboard -f
+```
+
+**Both services must use the same database file.** `air-monitor.service`
+writes to `data/air.db` (via `--db data/air.db` in `ExecStart=`), and
+`air-dashboard.service` reads it (also `--db data/air.db`). The path is
+relative to `WorkingDirectory=`.
+
+### API endpoints
+
+| Endpoint                         | Content                                     |
+|----------------------------------|---------------------------------------------|
+| `/api/latest`                    | latest stored row                           |
+| `/api/data?range=24h`            | time series (`1h`, `2h`, `6h`, `12h`, `24h`, `2d`, `7d`, `30d`, `1y`) |
+| `/api/export.csv?range=30d`      | stored rows of the range as CSV             |
+
 ## CO2 rating
 
-Based on the guidance of the German Environment Agency (UBA):
+Based on the [guidance of the German Environment Agency (UBA)](https://www.umweltbundesamt.de/system/files/medien/pdfs/kohlendioxid_2008.pdf):
 
 | CO2 (ppm)   | Display      |
 |-------------|--------------|

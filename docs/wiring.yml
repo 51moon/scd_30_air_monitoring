@@ -1,0 +1,41 @@
+# Wiring plan, rendered with WireViz (https://github.com/wireviz/WireViz):
+#   pip install wireviz        # also needs Graphviz (apt install graphviz)
+#   wireviz -f s docs/wiring.yml   # writes docs/wiring.svg
+
+connectors:
+  Raspberry Pi:
+    type: 40-pin GPIO header
+    pins: [1, 9, 3, 5]
+    pinlabels: [3V3, GND, SDA (GPIO2), SCL (GPIO3)]
+  SCD30:
+    type: Sensirion SCD30
+    subtype: CO2 sensor, I2C 0x61
+    pins: [1, 2, 3, 4, 5, 6, 7]
+    pinlabels: [VIN, GND, TX/SCL, RX/SDA, RDY, PWM, SEL]
+    notes: SEL open or GND selects I2C;<br/>RDY and PWM not connected
+  SH1106:
+    type: SH1106 OLED 128x64
+    subtype: I2C 0x3C
+    pins: [1, 2, 3, 4]
+    pinlabels: [GND, VCC, SCL, SDA]
+    notes: pin order differs between modules,<br/>check the labels on the board
+
+cables:
+  W1:
+    wirecount: 4
+    colors: [RD, BK, BU, YE]
+    wirelabels: [3V3, GND, SDA, SCL]
+    category: bundle
+  W2:
+    wirecount: 4
+    colors: [RD, BK, BU, YE]
+    wirelabels: [3V3, GND, SDA, SCL]
+    category: bundle
+
+connections:
+  - - Raspberry Pi: [1, 9, 3, 5]
+    - W1: [1-4]
+    - SCD30: [VIN, GND, RX/SDA, TX/SCL]
+  - - Raspberry Pi: [1, 9, 3, 5]
+    - W2: [1-4]
+    - SH1106: [VCC, GND, SDA, SCL]
