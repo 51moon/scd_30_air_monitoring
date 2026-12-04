@@ -20,6 +20,9 @@ log = logging.getLogger("dashboard")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
+# SQL expression: stored ISO 8601 timestamp -> Unix time (works on old SQLite too)
+UNIX_TS = "CAST(strftime('%s', ts) AS INTEGER)"
+
 # range name -> (duration in s, aggregation step in s); keeps every
 # response at roughly 1500 points or fewer
 RANGES = {
@@ -68,9 +71,10 @@ def create_app(db_path: Path) -> Flask:
 
     @app.get("/api/latest")
     def latest():
+        # the API keeps returning Unix time, which the browser handles directly
         row = db().execute(
-            f"SELECT ts, {', '.join(storage.COLUMNS)} FROM measurements "
-            "ORDER BY ts DESC LIMIT 1").fetchone()
+            f"SELECT {UNIX_TS} AS ts, {', '.join(storage.COLUMNS)} FROM measurements "
+            "ORDER BY measurements.ts DESC LIMIT 1").fetchone()
         return jsonify(dict(row) if row else None)
 
     @app.get("/api/data")
@@ -82,9 +86,9 @@ def create_app(db_path: Path) -> Flask:
         exprs = [f"{agg[c[len(q):]]}({c})" for q in storage.QUANTITIES
                  for c in storage.COLUMNS if c.startswith(q)]
         rows = db().execute(
-            f"SELECT (ts / ?) * ? AS t, {', '.join(exprs)} "
-            "FROM measurements WHERE ts >= ? GROUP BY ts / ? ORDER BY t",
-            (step, step, since, step)).fetchall()
+            f"SELECT ({UNIX_TS} / ?) * ? AS t, {', '.join(exprs)} "
+            "FROM measurements WHERE ts >= ? GROUP BY t ORDER BY t",
+            (step, step, storage.to_iso(since))).fetchall()
         # column-oriented, rounded: compact JSON for the slow Pi Zero
         cols = list(zip(*rows)) if rows else [()] * (1 + len(storage.COLUMNS))
         result = {"step": step, "since": since, "ts": cols[0]}
@@ -99,7 +103,7 @@ def create_app(db_path: Path) -> Flask:
         since = int(time.time()) - duration
         rows = db().execute(
             f"SELECT ts, {', '.join(storage.COLUMNS)} FROM measurements "
-            "WHERE ts >= ? ORDER BY ts", (since,))
+            "WHERE ts >= ? ORDER BY ts", (storage.to_iso(since),))
         units = {"co2": "ppm", "temp": "c", "rh": "percent"}
         header = ["time_utc"]
         for name in storage.COLUMNS:
@@ -109,8 +113,7 @@ def create_app(db_path: Path) -> Flask:
         w = csv.writer(buf)
         w.writerow(header)
         for ts, *values in rows:
-            w.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))]
-                       + [round(v, 2) for v in values])
+            w.writerow([ts] + [round(v, 2) for v in values])
         return Response(buf.getvalue(), mimetype="text/csv", headers={
             "Content-Disposition": "attachment; filename=air_quality.csv"})
 
