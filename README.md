@@ -1,5 +1,7 @@
 # scd_30_air_monitoring
 
+![SCD30 Air Monitoring – CO2, temperature and humidity on an OLED display and a web dashboard](docs/social-preview.png)
+
 Simple indoor air quality display: a Raspberry Pi (32-bit Raspberry Pi OS)
 reads CO2, temperature and relative humidity from a **Sensirion SCD30** and
 shows them on an **SH1106 OLED** (128x64, I2C). Optionally the readings are
