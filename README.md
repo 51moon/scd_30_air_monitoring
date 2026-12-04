@@ -108,9 +108,46 @@ Notes:
 | `--interval`      | SCD30 measurement interval in s                   | `2`     |
 | `--altitude`      | Altitude above sea level in m (CO2 compensation)  | –       |
 | `--temp-offset`   | Temperature offset in °C (self-heating)           | –       |
+| `--asc`           | Automatic self-calibration `on`/`off`             | –       |
+| `--frc`           | Forced recalibration to this CO2 value (ppm), then exit | – |
+| `--frc-wait`      | Seconds to measure before `--frc` is applied      | `300`   |
 | `--db`            | SQLite database for storing measurements          | –       |
 | `--log-interval`  | Averaging interval for the database in s          | `60`    |
 | `-v`              | Log measurements                                  | off     |
+
+`--altitude`, `--temp-offset` and `--asc` are stored in the sensor itself and
+stay in effect after a restart, even without passing them again.
+
+## Calibration
+
+The SCD30 is factory-calibrated, but its CO2 reading drifts over time (and
+after transport or soldering). There are two ways to correct it:
+
+**Forced recalibration (FRC)** – recommended once after setup. Set
+`--altitude` first, as it affects the CO2 reading. Stop the service so only
+one process talks to the sensor, take the Pi outside (fresh air is about
+420 ppm) and run:
+
+```bash
+sudo systemctl stop air-monitor
+python air_monitor.py --frc 420 -v     # measures 5 min, then calibrates and exits
+sudo systemctl start air-monitor
+```
+
+Don't breathe on the sensor while it measures. The display shows the
+remaining time; Ctrl+C aborts without changing anything. Instead of outdoor
+air you can also use the reading of a calibrated reference device (400–2000 ppm).
+
+**Automatic self-calibration (ASC)** – the sensor treats the lowest reading of
+the past days as 400 ppm. This only works if it runs continuously and gets
+fresh air for at least 1 hour every day; the first correction happens after
+about 7 days. Don't use it in rooms that are never properly aired.
+
+```bash
+python air_monitor.py --asc on     # or: --asc off
+```
+
+The current ASC state is logged at every start.
 
 ## Autostart (systemd)
 
