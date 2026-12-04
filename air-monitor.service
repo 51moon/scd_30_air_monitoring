@@ -6,7 +6,7 @@ After=multi-user.target
 Type=simple
 User=pi
 WorkingDirectory=/home/pi/scd_30_air_monitoring
-ExecStart=/home/pi/scd_30_air_monitoring/.venv/bin/python air_monitor.py --db data/air.db
+ExecStart=/home/pi/scd_30_air_monitoring/.venv/bin/python air_monitor.py --db data/air.db --asc off
 Restart=on-failure
 RestartSec=5
 

@@ -119,7 +119,7 @@ def parse_args():
     p.add_argument("--asc", choices=("on", "off"), default=None,
                    help="switch automatic self-calibration on/off (stored in the sensor)")
     p.add_argument("--frc", type=co2_reference, default=None, metavar="PPM",
-                   help="forced recalibration to PPM (400..2000, outdoor air ~420), "
+                   help="forced recalibration to PPM (400..2000, outdoor air ~430), "
                         "then exit")
     p.add_argument("--frc-wait", type=int, default=300, metavar="S",
                    help="seconds to measure before applying --frc (min. 120, default: 300)")

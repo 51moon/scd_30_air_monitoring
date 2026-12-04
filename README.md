@@ -126,11 +126,11 @@ after transport or soldering). There are two ways to correct it:
 **Forced recalibration (FRC)** – recommended once after setup. Set
 `--altitude` first, as it affects the CO2 reading. Stop the service so only
 one process talks to the sensor, take the Pi outside (fresh air is about
-420 ppm) and run:
+430 ppm) and run:
 
 ```bash
 sudo systemctl stop air-monitor
-python air_monitor.py --frc 420 -v     # measures 5 min, then calibrates and exits
+python air_monitor.py --frc 430 -v     # measures 5 min, then calibrates and exits
 sudo systemctl start air-monitor
 ```
 
