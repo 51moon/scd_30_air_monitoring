@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=pi
 WorkingDirectory=/home/pi/scd_30_air_monitoring
-ExecStart=/home/pi/scd_30_air_monitoring/.venv/bin/python dashboard.py --db data/air.db --port 8080
+ExecStart=/home/pi/scd_30_air_monitoring/.venv/bin/python dashboard.py --db data/air.db --tz Europe/Berlin --port 8080
 Restart=on-failure
 RestartSec=5
 

@@ -30,6 +30,10 @@ log = logging.getLogger("air_monitor")
 
 FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
 
+# SCD30 commands not wrapped by scd30-i2c (Sensirion interface description)
+CMD_ALTITUDE_COMP = 0x5102
+CMD_FORCED_RECAL = 0x5204
+
 
 def load_font(name: str, size: int):
     """Load a DejaVu font, fall back to PIL's built-in font."""
@@ -49,7 +53,34 @@ def co2_rating(ppm: float) -> str:
     return "POOR"
 
 
-def draw(device, fonts, data):
+def set_altitude_comp(scd30, altitude: int):
+    """Set the altitude compensation (m above sea level, stored in the sensor)."""
+    scd30._send_command(CMD_ALTITUDE_COMP, num_response_words=0, arguments=[altitude])
+
+
+def force_recalibration(scd30, ppm: int):
+    """Forced recalibration (FRC): tell the sensor the current CO2 level.
+
+    The sensor must have been measuring for at least 2 minutes in a stable
+    environment. The correction is stored in the sensor.
+    """
+    scd30._send_command(CMD_FORCED_RECAL, num_response_words=0, arguments=[ppm])
+
+
+def get_recalibration_value(scd30):
+    """Read back the FRC reference value, or None on error."""
+    r = scd30._send_command(CMD_FORCED_RECAL)
+    return r[0] if r else None
+
+
+def co2_reference(value: str) -> int:
+    ppm = int(value)
+    if not 400 <= ppm <= 2000:
+        raise argparse.ArgumentTypeError("must be between 400 and 2000 ppm")
+    return ppm
+
+
+def draw(device, fonts, data, status=None):
     big, small = fonts
     with canvas(device) as d:
         if data is None:
@@ -63,7 +94,7 @@ def draw(device, fonts, data):
         d.text((device.width - 30, 4), "ppm", font=small, fill="white")
         d.text((device.width - 30, 18), "CO2", font=small, fill="white")
         # Rating
-        d.text((0, 32), co2_rating(co2), font=small, fill="white")
+        d.text((0, 32), status or co2_rating(co2), font=small, fill="white")
         # Separator
         d.line((0, 47, device.width, 47), fill="white")
         # Line 2: temperature and humidity
@@ -85,12 +116,47 @@ def parse_args():
                    help="altitude above sea level in m for CO2 compensation (optional)")
     p.add_argument("--temp-offset", type=float, default=None,
                    help="temperature offset in °C (self-heating, optional)")
+    p.add_argument("--asc", choices=("on", "off"), default=None,
+                   help="switch automatic self-calibration on/off (stored in the sensor)")
+    p.add_argument("--frc", type=co2_reference, default=None, metavar="PPM",
+                   help="forced recalibration to PPM (400..2000, outdoor air ~430), "
+                        "then exit")
+    p.add_argument("--frc-wait", type=int, default=300, metavar="S",
+                   help="seconds to measure before applying --frc (min. 120, default: 300)")
     p.add_argument("--db", type=Path, default=None,
                    help="SQLite database for storing measurements (optional)")
     p.add_argument("--log-interval", type=int, default=60,
                    help="averaging interval for the database in seconds (default: 60)")
     p.add_argument("-v", "--verbose", action="store_true", help="log measurements")
-    return p.parse_args()
+    args = p.parse_args()
+    if args.frc is not None and args.frc_wait < 120:
+        p.error("--frc-wait must be at least 120 s")
+    return args
+
+
+def run_calibration(scd30, device, fonts, ppm: int, wait: int):
+    """Measure for `wait` seconds, then apply a forced recalibration to `ppm`."""
+    log.info("Calibration: measuring %d s, then setting %d ppm. "
+             "Keep the sensor in the reference air and don't breathe on it.", wait, ppm)
+    end = time.monotonic() + wait
+    last = None
+    while (left := end - time.monotonic()) > 0:
+        try:
+            if scd30.get_data_ready():
+                m = scd30.read_measurement()
+                if m is not None:
+                    last = m
+                    log.info("CO2 %.0f ppm, %d s left", m[0], left)
+        except OSError as e:
+            log.warning("I2C error: %s", e)
+        draw(device, fonts, last, status=f"cal. {left:.0f}s")
+        time.sleep(1)
+
+    if last is not None:
+        log.info("Last reading before calibration: %.0f ppm", last[0])
+    force_recalibration(scd30, ppm)
+    log.info("Forced recalibration to %d ppm applied (sensor reports %s)",
+             ppm, get_recalibration_value(scd30))
 
 
 def main():
@@ -105,11 +171,23 @@ def main():
     scd30 = SCD30()
     scd30.set_measurement_interval(args.interval)
     if args.altitude is not None:
-        scd30.set_altitude_comp(args.altitude)
+        set_altitude_comp(scd30, args.altitude)
     if args.temp_offset is not None:
         scd30.set_temperature_offset(args.temp_offset)
+    if args.asc is not None:
+        scd30.set_auto_self_calibration(args.asc == "on")
+    log.info("Automatic self-calibration: %s",
+             {1: "on", 0: "off"}.get(scd30.get_auto_self_calibration_active(), "unknown"))
     scd30.start_periodic_measurement()
     log.info("SCD30 started, interval %d s", args.interval)
+
+    if args.frc is not None:
+        try:
+            run_calibration(scd30, device, fonts, args.frc, args.frc_wait)
+        except KeyboardInterrupt:
+            log.info("Calibration aborted, nothing changed")
+        device.cleanup()
+        return
 
     aggregator = None
     if args.db is not None:

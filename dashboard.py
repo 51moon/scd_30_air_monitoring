@@ -10,7 +10,9 @@ import csv
 import io
 import logging
 import time
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory
 
@@ -38,7 +40,18 @@ RANGES = {
 }
 
 
-def create_app(db_path: Path) -> Flask:
+def local_time(t: int, tz=None) -> str:
+    """Unix time -> ISO 8601 local time with UTC offset, e.g. 2026-12-04T09:42:00+01:00.
+
+    tz=None uses the system time zone. The offset is looked up per timestamp,
+    so summer and winter time are both correct.
+    """
+    d = datetime.fromtimestamp(t, tz) if tz is not None else datetime.fromtimestamp(t).astimezone()
+    return d.isoformat(timespec="seconds")
+
+
+def create_app(db_path: Path, tz=None) -> Flask:
+    """tz: ZoneInfo for the CSV export's local time, None = system time zone."""
     app = Flask(__name__, static_folder=None)
 
     def db():
@@ -102,18 +115,18 @@ def create_app(db_path: Path) -> Flask:
         duration, _ = parse_range()
         since = int(time.time()) - duration
         rows = db().execute(
-            f"SELECT ts, {', '.join(storage.COLUMNS)} FROM measurements "
+            f"SELECT {UNIX_TS}, ts, {', '.join(storage.COLUMNS)} FROM measurements "
             "WHERE ts >= ? ORDER BY ts", (storage.to_iso(since),))
         units = {"co2": "ppm", "temp": "c", "rh": "percent"}
-        header = ["time_utc"]
+        header = ["time_local", "time_utc"]
         for name in storage.COLUMNS:
             q, _, stat = name.partition("_")
             header.append(f"{q}_{stat + '_' if stat else ''}{units[q]}")
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(header)
-        for ts, *values in rows:
-            w.writerow([ts] + [round(v, 2) for v in values])
+        for unix, ts, *values in rows:
+            w.writerow([local_time(unix, tz), ts] + [round(v, 2) for v in values])
         return Response(buf.getvalue(), mimetype="text/csv", headers={
             "Content-Disposition": "attachment; filename=air_quality.csv"})
 
@@ -127,16 +140,27 @@ def parse_args():
                    help="SQLite database written by air_monitor.py (default: data/air.db)")
     p.add_argument("--host", default="0.0.0.0", help="listen address (default: 0.0.0.0)")
     p.add_argument("--port", type=int, default=8080, help="listen port (default: 8080)")
-    return p.parse_args()
+    p.add_argument("--tz", default=None, metavar="ZONE",
+                   help="time zone for the local time in the CSV export, e.g. "
+                        "Europe/Berlin (default: system time zone)")
+    args = p.parse_args()
+    if args.tz is not None:
+        try:
+            args.tz = ZoneInfo(args.tz)
+        except (ZoneInfoNotFoundError, ValueError):
+            p.error(f"unknown time zone: {args.tz}")
+    return args
 
 
 def main():
     args = parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    app = create_app(args.db)
+    app = create_app(args.db, args.tz)
 
     from waitress import serve
     log.info("Dashboard on http://%s:%d (database %s)", args.host, args.port, args.db)
+    log.info("CSV export local time zone: %s",
+             args.tz or f"system ({datetime.now().astimezone().tzname()})")
     serve(app, host=args.host, port=args.port, threads=2)
 
 
