@@ -1,14 +1,26 @@
 # scd_30_air_monitoring
 
-![SCD30 Air Monitoring – CO2, temperature and humidity on an OLED display and a web dashboard](docs/social-preview.png)
+<p align="center">
+  <img src="docs/social-preview.png" alt="SCD30 Air Monitoring – CO2, temperature and humidity on an OLED display and a web dashboard">
+</p>
 
-Simple indoor air quality display: a Raspberry Pi (32-bit Raspberry Pi OS)
+Simple indoor air quality display: a Raspberry Pi Zero W (32-bit Raspberry Pi OS)
 reads CO2, temperature and relative humidity from a **Sensirion SCD30** and
 shows them on an **SH1106 OLED** (128x64, I2C). Optionally the readings are
 stored in an **SQLite** database and shown on a **web dashboard** in the local
 network.
 
-![Display preview](docs/preview.png)
+## Preview
+
+<p align="center">
+  <img src="docs/preview.png" alt="OLED display in four states: waiting for data, good, ventilate!, POOR" width="400"><br>
+  <em>OLED display (SH1106, 128x64): start-up screen and the three CO2 ratings.</em>
+</p>
+
+<p align="center">
+  <img src="docs/dashboard.png" alt="Web dashboard (24 h view)"><br>
+  <em>Web dashboard (24 h view), see <a href="#database-and-dashboard">Database and dashboard</a>.</em>
+</p>
 
 ## Wiring
 
@@ -23,7 +35,9 @@ Both devices share I2C bus 1.
 
 I2C addresses: SCD30 `0x61`, SH1106 `0x3C` (some modules: `0x3D`).
 
-![Wiring plan](docs/wiring.svg)
+<p align="center">
+  <img src="docs/wiring.svg" alt="Wiring plan">
+</p>
 
 The diagram is generated from [`docs/wiring.yml`](docs/wiring.yml) with
 [WireViz](https://github.com/wireviz/WireViz) (`pip install wireviz`, needs
@@ -165,9 +179,7 @@ This is only drawn in the browser: the API and the CSV export contain
 measured values only. It opens the database read-only
 and runs as its own service, so the display keeps working if it fails.
 No internet connection is needed; the charts are plain SVG without
-external libraries.
-
-![Web dashboard (24 h view)](docs/dashboard.png)
+external libraries. A screenshot is shown under [Preview](#preview).
 
 Test run (after `pip install -r requirements.txt`):
 
