@@ -223,3 +223,7 @@ Based on the [guidance of the German Environment Agency (UBA)](https://www.umwel
 | < 1000      | `good`       |
 | 1000–2000   | `ventilate!` |
 | > 2000      | `POOR`       |
+
+## License
+
+[MIT](LICENSE)
