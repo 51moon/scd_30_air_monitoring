@@ -153,8 +153,20 @@ function drawChart(container, opts) {
           + "L" + seg.slice().reverse().map((i) => pt(i, opts.min[i])).join("L") + "Z";
     line += "M" + seg.map((i) => pt(i, opts.mean[i])).join("L");
   }
+  // gaps between segments: dashed straight line between the last mean before
+  // and the first mean after the gap, so the curve stays readable but is
+  // clearly marked as interpolated, not measured
+  const gaps = [];
+  for (let k = 1; k < segments.length; k++) {
+    const prev = segments[k - 1];
+    gaps.push([prev[prev.length - 1], segments[k][0]]);
+  }
   el("path", { class: "band", d: band }, svg);
   el("path", { class: "series", d: line }, svg);
+  if (gaps.length) {
+    el("path", { class: "series interpolated",
+                 d: gaps.map(([a, b]) => `M${pt(a, opts.mean[a])}L${pt(b, opts.mean[b])}`).join("") }, svg);
+  }
 
   // hover: vertical cursor + tooltip with the nearest point
   const cursor = el("line", { class: "cursor", y1: m.t, y2: m.t + ph, visibility: "hidden" }, svg);
@@ -165,13 +177,25 @@ function drawChart(container, opts) {
     const t = opts.t0 + ((ev.clientX - rect.left - m.l) / pw) * (opts.t1 - opts.t0);
     let a = 0, b = opts.ts.length - 1;
     while (b - a > 1) { const c = (a + b) >> 1; if (opts.ts[c] < t) a = c; else b = c; }
-    const i = Math.abs(opts.ts[a] - t) < Math.abs(opts.ts[b] - t) ? a : b;
-    const px = x(opts.ts[i]);
+    const f = (v) => v.toFixed(opts.decimals);
+    let px;
+    if (opts.ts[a] < t && t < opts.ts[b] && opts.ts[b] - opts.ts[a] > gap) {
+      // inside a gap: no measurement, show the interpolated value as such
+      const w = (t - opts.ts[a]) / (opts.ts[b] - opts.ts[a]);
+      px = x(t);
+      tip.textContent = `${fmtTime(t, withDate)} · no measurement`
+        + ` · interpolated ≈ ${f(opts.mean[a] + w * (opts.mean[b] - opts.mean[a]))} ${opts.unit}`;
+    } else if (t > opts.ts[b] && opts.t1 - opts.ts[b] > gap) {
+      px = x(Math.min(t, opts.t1));
+      tip.textContent = `${fmtTime(t, withDate)} · no measurement`;
+    } else {
+      const i = Math.abs(opts.ts[a] - t) < Math.abs(opts.ts[b] - t) ? a : b;
+      px = x(opts.ts[i]);
+      tip.textContent = `${fmtTime(opts.ts[i], withDate)} · Ø ${f(opts.mean[i])} ${opts.unit}`
+        + ` (${f(opts.min[i])} – ${f(opts.max[i])})`;
+    }
     cursor.setAttribute("x1", px); cursor.setAttribute("x2", px);
     cursor.setAttribute("visibility", "visible");
-    const f = (v) => v.toFixed(opts.decimals);
-    tip.textContent = `${fmtTime(opts.ts[i], withDate)} · Ø ${f(opts.mean[i])} ${opts.unit}`
-      + ` (${f(opts.min[i])} – ${f(opts.max[i])})`;
     tip.hidden = false;
     const tx = Math.min(ev.clientX + 12, window.innerWidth - tip.offsetWidth - 8);
     tip.style.left = `${tx}px`;
