@@ -73,6 +73,7 @@ h2 { margin: 0 0 8px; font-size: 1rem; font-weight: 600; }
 .threshold { stroke-width: 1; stroke-dasharray: 4 3; }
 .series { fill: none; stroke: var(--line); stroke-width: 1.6; stroke-linejoin: round; }
 .band { fill: var(--line2); fill-opacity: .45; stroke: none; }
+.series.interpolated { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 4; }
 .cursor { stroke: var(--muted); stroke-width: 1; }
 
 .tooltip {

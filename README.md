@@ -155,7 +155,12 @@ clock has been set via NTP (a warning is logged until then).
 `dashboard.py` serves a web page with the current values and charts
 (mean as line, min–max as shaded band; 1 h to 1 year, CSV export) on
 port 8080. For longer ranges the data is combined into coarser steps
-(mean of the means, lowest minimum, highest maximum). It opens the database read-only
+(mean of the means, lowest minimum, highest maximum). Gaps without
+measurements are bridged by a dashed grey line (linear interpolation
+between the last mean before and the first mean after the gap); the
+tooltip there says "no measurement" and shows the interpolated value.
+This is only drawn in the browser: the API and the CSV export contain
+measured values only. It opens the database read-only
 and runs as its own service, so the display keeps working if it fails.
 No internet connection is needed; the charts are plain SVG without
 external libraries.
