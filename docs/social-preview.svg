@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f1b2d"/>
+      <stop offset="1" stop-color="#14324a"/>
+    </linearGradient>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4fd1c5" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#4fd1c5" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#bg)"/>
+
+  <!-- faint background curve (decorative, may be cropped) -->
+  <path d="M0 520 C 160 500, 260 430, 400 460 S 640 560, 800 480 S 1080 380, 1280 420"
+        fill="none" stroke="#4fd1c5" stroke-opacity="0.10" stroke-width="3"/>
+
+  <!-- Left: text block (inside 80px safe area) -->
+  <g font-family="DejaVu Sans, Noto Sans, sans-serif" fill="#e8f1f8">
+    <text x="96" y="200" font-size="22" fill="#4fd1c5" letter-spacing="2.5" font-weight="bold">RASPBERRY PI · SENSIRION SCD30</text>
+    <text x="96" y="280" font-size="68" font-weight="bold">SCD30 Air</text>
+    <text x="96" y="356" font-size="68" font-weight="bold">Monitoring</text>
+    <text x="96" y="418" font-size="26" fill="#b7c7d6">CO₂, temperature &amp; humidity on an</text>
+    <text x="96" y="454" font-size="26" fill="#b7c7d6">OLED display and a web dashboard</text>
+
+    <!-- tags -->
+    <g font-size="20" font-family="DejaVu Sans Mono, monospace">
+      <rect x="96" y="490" width="104" height="38" rx="19" fill="none" stroke="#4fd1c5" stroke-opacity="0.6"/>
+      <text x="148" y="516" text-anchor="middle" fill="#4fd1c5">Python</text>
+      <rect x="214" y="490" width="104" height="38" rx="19" fill="none" stroke="#4fd1c5" stroke-opacity="0.6"/>
+      <text x="266" y="516" text-anchor="middle" fill="#4fd1c5">SQLite</text>
+      <rect x="332" y="490" width="104" height="38" rx="19" fill="none" stroke="#4fd1c5" stroke-opacity="0.6"/>
+      <text x="384" y="516" text-anchor="middle" fill="#4fd1c5">SH1106</text>
+    </g>
+  </g>
+
+  <!-- Right: OLED module mock-up -->
+  <g transform="translate(720,150)">
+    <!-- PCB -->
+    <rect x="0" y="0" width="440" height="300" rx="18" fill="#1d4ed8"/>
+    <rect x="0" y="0" width="440" height="300" rx="18" fill="none" stroke="#0b2a7a" stroke-width="3"/>
+    <circle cx="20" cy="20" r="8" fill="#0f1b2d"/>
+    <circle cx="420" cy="20" r="8" fill="#0f1b2d"/>
+    <circle cx="20" cy="280" r="8" fill="#0f1b2d"/>
+    <circle cx="420" cy="280" r="8" fill="#0f1b2d"/>
+    <!-- header pins -->
+    <g fill="#d4af37">
+      <rect x="160" y="-18" width="14" height="22" rx="2"/>
+      <rect x="194" y="-18" width="14" height="22" rx="2"/>
+      <rect x="228" y="-18" width="14" height="22" rx="2"/>
+      <rect x="262" y="-18" width="14" height="22" rx="2"/>
+    </g>
+    <!-- screen glass -->
+    <rect x="36" y="38" width="368" height="224" rx="6" fill="#05070a"/>
+    <!-- screen content (2:1 like 128x64) -->
+    <g font-family="DejaVu Sans, sans-serif" fill="#ffffff">
+      <text x="56" y="140" font-size="92" font-weight="bold">812</text>
+      <text x="380" y="96" font-size="30" text-anchor="end">ppm</text>
+      <text x="380" y="130" font-size="30" text-anchor="end">CO2</text>
+      <text x="56" y="184" font-size="30">good</text>
+      <rect x="50" y="198" width="340" height="3"/>
+      <text x="56" y="240" font-size="28">21.4°C</text>
+      <text x="384" y="240" font-size="28" text-anchor="end">45.2%rH</text>
+    </g>
+  </g>
+
+  <!-- small chart under the display -->
+  <g transform="translate(720,480)">
+    <path d="M0 60 L0 34 L40 30 L80 22 L120 26 L160 14 L200 18 L240 8 L280 20 L320 28 L360 24 L400 34 L440 30 L440 60 Z"
+          fill="url(#area)"/>
+    <polyline points="0,34 40,30 80,22 120,26 160,14 200,18 240,8 280,20 320,28 360,24 400,34 440,30"
+              fill="none" stroke="#4fd1c5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</svg>
