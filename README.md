@@ -19,7 +19,7 @@ network.
 
 <p align="center">
   <img src="docs/dashboard.png" alt="Web dashboard (24 h view)"><br>
-  <em>Web dashboard (24 h view), see <a href="#database-and-dashboard">Database and dashboard</a>.</em>
+  <em>Web dashboard (1 h view), see <a href="#database-and-dashboard">Database and dashboard</a>.</em>
 </p>
 
 ## Wiring
@@ -98,25 +98,77 @@ Notes:
 
    The user must be in the `i2c` group (`sudo usermod -aG i2c $USER`, then log in again).
 
-## Options
+## Configuration
 
-| Option            | Meaning                                           | Default |
-|-------------------|---------------------------------------------------|---------|
-| `--port`          | I2C bus                                           | `1`     |
-| `--oled-address`  | SH1106 address                                    | `0x3C`  |
-| `--rotate`        | Rotate display (0–3, 90° steps)                   | `0`     |
-| `--interval`      | SCD30 measurement interval in s                   | `2`     |
-| `--altitude`      | Altitude above sea level in m (CO2 compensation)  | –       |
-| `--temp-offset`   | Temperature offset in °C (self-heating)           | –       |
-| `--asc`           | Automatic self-calibration `on`/`off`             | –       |
-| `--frc`           | Forced recalibration to this CO2 value (ppm), then exit | – |
-| `--frc-wait`      | Seconds to measure before `--frc` is applied      | `300`   |
-| `--db`            | SQLite database for storing measurements          | –       |
-| `--log-interval`  | Aggregation interval for the database in s        | `60`    |
-| `-v`              | Log measurements                                  | off     |
+All settings live in one file, [`config.toml`](config.toml), which both
+`air_monitor.py` and `dashboard.py` read at start:
 
-`--altitude`, `--temp-offset` and `--asc` are stored in the sensor itself and
-stay in effect after a restart, even without passing them again.
+| Setting                  | Meaning                                              | In `config.toml` |
+|--------------------------|------------------------------------------------------|------------------|
+| `general.timezone`       | Time zone for the local time in the CSV export       | `Europe/Berlin`  |
+| `sensor.i2c_port`        | I2C bus                                              | `1`              |
+| `sensor.interval`        | SCD30 measurement interval in s (2–1800)             | `2`              |
+| `sensor.altitude`        | Altitude above sea level in m (CO2 compensation)     | not set          |
+| `sensor.temp_offset`     | Temperature offset in °C (self-heating)              | `2.2`            |
+| `sensor.asc`             | Automatic self-calibration `"on"`/`"off"`            | `"off"`          |
+| `display.oled_address`   | SH1106 address                                       | `0x3C`           |
+| `display.rotate`         | Rotate display (0–3, 90° steps)                      | `0`              |
+| `calibration.frc_wait`   | Seconds to measure before `--frc` is applied         | `300`            |
+| `storage.db`             | SQLite database (written by the monitor, read by the dashboard) | `data/air.db` |
+| `storage.log_interval`   | Aggregation interval for the database in s           | `60`             |
+| `dashboard.host`         | Listen address of the dashboard                      | `0.0.0.0`        |
+| `dashboard.port`         | Listen port of the dashboard                         | `8080`           |
+
+A setting that is commented out keeps its default; for `altitude`,
+`temp_offset` and `asc` that means the value already stored in the sensor
+stays unchanged. Relative paths are relative to the repo directory.
+Unknown or invalid settings stop the program with an error message.
+
+**Your own settings:** to keep `git pull` from conflicting with your changes,
+put them in `config.local.toml` next to `config.toml` (listed in
+`.gitignore`). It only needs the values you change and is read after
+`config.toml`, for example:
+
+```toml
+[sensor]
+altitude = 250
+temp_offset = 1.8
+```
+
+**Command-line options** override the file for a single run; `--help` shows
+the values currently in effect. `--config FILE` reads another file (and
+`FILE.local.toml` next to it).
+
+| Option            | Overrides               |
+|-------------------|-------------------------|
+| `--port`          | `sensor.i2c_port`       |
+| `--oled-address`  | `display.oled_address`  |
+| `--rotate`        | `display.rotate`        |
+| `--interval`      | `sensor.interval`       |
+| `--altitude`      | `sensor.altitude`       |
+| `--temp-offset`   | `sensor.temp_offset`    |
+| `--asc`           | `sensor.asc`            |
+| `--frc PPM`       | Forced recalibration to this CO2 value (ppm), then exit |
+| `--frc-wait`      | `calibration.frc_wait`  |
+| `--db` / `--no-db`| `storage.db`            |
+| `--log-interval`  | `storage.log_interval`  |
+| `-v`              | Log measurements (off by default) |
+
+`dashboard.py` accepts `--db`, `--host`, `--port` and `--tz`
+(overrides `general.timezone`).
+
+`altitude`, `temp_offset` and `asc` are stored in the sensor itself and are
+written again at every start of `air_monitor.py`. A new `temp_offset`
+replaces the old one; it is not added to it.
+
+### Determining the temperature offset
+
+The SCD30 warms itself (and is warmed by the Pi), so it reads too high.
+Note a few readings of a reference thermometer next to the sensor, at
+different temperatures, and compare them with the stored values at the same
+minutes: `temp_offset` = current offset + mean of (sensor − reference). With
+the offset set, the sensor also corrects its humidity reading. Values already
+in the database are not changed.
 
 ## Calibration
 
@@ -124,7 +176,7 @@ The SCD30 is factory-calibrated, but its CO2 reading drifts over time (and
 after transport or soldering). There are two ways to correct it:
 
 **Forced recalibration (FRC)** – recommended once after setup. Set
-`--altitude` first, as it affects the CO2 reading. Stop the service so only
+`sensor.altitude` first, as it affects the CO2 reading. Stop the service so only
 one process talks to the sensor, take the Pi outside (fresh air is about
 430 ppm) and run:
 
@@ -143,11 +195,9 @@ the past days as 400 ppm. This only works if it runs continuously and gets
 fresh air for at least 1 hour every day; the first correction happens after
 about 7 days. Don't use it in rooms that are never properly aired.
 
-```bash
-python air_monitor.py --asc on     # or: --asc off
-```
-
-The current ASC state is logged at every start.
+Switch it with `asc = "on"` or `asc = "off"` in the `[sensor]` section of the
+configuration and restart the service. The current ASC state is logged at
+every start.
 
 ## Autostart (systemd)
 
@@ -169,7 +219,8 @@ cp air-monitor.service air-monitor.local.service
 ```
 
 Edit `air-monitor.local.service` and adapt `User=`, `WorkingDirectory=` and
-`ExecStart=` to your user and repo path, then install it:
+`ExecStart=` to your user and repo path (all other settings are in
+[`config.toml`](#configuration)), then install it:
 
 ```bash
 sudo cp air-monitor.local.service /etc/systemd/system/air-monitor.service
@@ -196,8 +247,8 @@ flowchart TB
     browser["Browser in the LAN<br/>(phone / PC)"] -->|HTTP| web
 ```
 
-With `--db data/air.db` (set in `air-monitor.service`), `air_monitor.py`
-collects the readings over `--log-interval` seconds (default 60) and writes
+With `storage.db = "data/air.db"` (set in `config.toml`), `air_monitor.py`
+collects the readings over `storage.log_interval` seconds (default 60) and writes
 one row per interval with median, minimum and maximum of CO2, temperature and
 humidity. That is about 50 MB per year, written once a minute to spare the
 SD card.
@@ -221,7 +272,7 @@ external libraries. A screenshot is shown under [Preview](#preview).
 Test run (after `pip install -r requirements.txt`):
 
 ```bash
-python dashboard.py --db data/air.db
+python dashboard.py
 ```
 
 Then open `http://<pi-hostname>:8080` in a browser in the same network.
@@ -257,10 +308,9 @@ sudo systemctl enable --now air-dashboard
 journalctl -u air-dashboard -f
 ```
 
-**Both services must use the same database file.** `air-monitor.service`
-writes to `data/air.db` (via `--db data/air.db` in `ExecStart=`), and
-`air-dashboard.service` reads it (also `--db data/air.db`). The path is
-relative to `WorkingDirectory=`.
+**Both services use the same database file**, `storage.db` from
+`config.toml`: `air-monitor.service` writes it and `air-dashboard.service`
+reads it. Don't pass `--db` in only one of the `ExecStart=` lines.
 
 ### API endpoints
 
@@ -275,8 +325,8 @@ stay unambiguous across the summer/winter time change. The browser shows
 local time. The CSV export has two time columns: `time_local` (e.g.
 `2026-12-04T09:42:00+01:00`) and `time_utc`. The local time uses the Pi's
 system time zone (set it with `sudo raspi-config` → *Localisation Options* →
-*Timezone*) or the zone given with `--tz`, e.g.
-`python dashboard.py --db data/air.db --tz Europe/Berlin`.
+*Timezone*), or the zone in `general.timezone` (`config.toml`, set to
+`Europe/Berlin`) or `--tz`.
 
 ## CO2 rating
 

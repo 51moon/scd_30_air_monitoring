@@ -3,6 +3,8 @@
 
 Serves a single page (static/) plus a small JSON API. The database is opened
 read-only, so the dashboard can never interfere with the measurement logging.
+
+Defaults for all options come from config.toml; command-line options override them.
 """
 
 import argparse
@@ -16,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory
 
+import config
 import storage
 
 log = logging.getLogger("dashboard")
@@ -136,13 +139,18 @@ def create_app(db_path: Path, tz=None) -> Flask:
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--db", type=Path, default=Path("data/air.db"),
-                   help="SQLite database written by air_monitor.py (default: data/air.db)")
-    p.add_argument("--host", default="0.0.0.0", help="listen address (default: 0.0.0.0)")
-    p.add_argument("--port", type=int, default=8080, help="listen port (default: 8080)")
-    p.add_argument("--tz", default=None, metavar="ZONE",
+    cfg = config.load_for(p)
+    dash = cfg["dashboard"]
+    p.add_argument("--db", type=Path,
+                   default=cfg["storage"]["db"] or config.BASE_DIR / "data" / "air.db",
+                   help="SQLite database written by air_monitor.py (default: %(default)s)")
+    p.add_argument("--host", default=dash["host"],
+                   help="listen address (default: %(default)s)")
+    p.add_argument("--port", type=int, default=dash["port"],
+                   help="listen port (default: %(default)s)")
+    p.add_argument("--tz", default=cfg["general"]["timezone"], metavar="ZONE",
                    help="time zone for the local time in the CSV export, e.g. "
-                        "Europe/Berlin (default: system time zone)")
+                        "Europe/Berlin (default: %(default)s, None = system time zone)")
     args = p.parse_args()
     if args.tz is not None:
         try:

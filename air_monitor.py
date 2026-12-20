@@ -6,8 +6,11 @@ Hardware: Raspberry Pi (32-bit OS), both devices on I2C bus 1
   SCD30  -> address 0x61
   SH1106 -> address 0x3C
 
-With --db the readings are also aggregated (median, min, max) per --log-interval and stored in
-an SQLite database (see dashboard.py).
+If a database is configured (storage.db in config.toml, or --db), the readings
+are also aggregated (median, min, max) per log interval and stored in an
+SQLite database (see dashboard.py).
+
+Defaults for all options come from config.toml; command-line options override them.
 """
 
 import argparse
@@ -24,6 +27,7 @@ from luma.oled.device import sh1106
 from PIL import ImageFont
 from scd30_i2c import SCD30
 
+import config
 import storage
 
 log = logging.getLogger("air_monitor")
@@ -105,30 +109,45 @@ def draw(device, fonts, data, status=None):
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--port", type=int, default=1, help="I2C bus (default: 1)")
-    p.add_argument("--oled-address", type=lambda x: int(x, 0), default=0x3C,
-                   help="I2C address of the SH1106 (default: 0x3C)")
-    p.add_argument("--rotate", type=int, choices=range(4), default=0,
-                   help="rotate display: 0..3 (x 90°)")
-    p.add_argument("--interval", type=int, default=2,
-                   help="SCD30 measurement interval in seconds (2..1800, default: 2)")
-    p.add_argument("--altitude", type=int, default=None,
-                   help="altitude above sea level in m for CO2 compensation (optional)")
-    p.add_argument("--temp-offset", type=float, default=None,
-                   help="temperature offset in °C (self-heating, optional)")
-    p.add_argument("--asc", choices=("on", "off"), default=None,
-                   help="switch automatic self-calibration on/off (stored in the sensor)")
+    cfg = config.load_for(p)
+    sensor, display = cfg["sensor"], cfg["display"]
+    p.add_argument("--port", type=int, default=sensor["i2c_port"],
+                   help="I2C bus (default: %(default)s)")
+    p.add_argument("--oled-address", type=lambda x: int(x, 0),
+                   default=display["oled_address"],
+                   help=f"I2C address of the SH1106 (default: {display['oled_address']:#x})")
+    p.add_argument("--rotate", type=int, choices=range(4), default=display["rotate"],
+                   help="rotate display: 0..3 (x 90°, default: %(default)s)")
+    p.add_argument("--interval", type=int, default=sensor["interval"],
+                   help="SCD30 measurement interval in seconds (2..1800, default: %(default)s)")
+    p.add_argument("--altitude", type=int, default=sensor["altitude"],
+                   help="altitude above sea level in m for CO2 compensation "
+                        "(default: %(default)s)")
+    p.add_argument("--temp-offset", type=float, default=sensor["temp_offset"],
+                   help="temperature offset in °C (self-heating, default: %(default)s)")
+    p.add_argument("--asc", choices=("on", "off"), default=sensor["asc"],
+                   help="switch automatic self-calibration on/off (stored in the sensor, "
+                        "default: %(default)s)")
     p.add_argument("--frc", type=co2_reference, default=None, metavar="PPM",
                    help="forced recalibration to PPM (400..2000, outdoor air ~430), "
                         "then exit")
-    p.add_argument("--frc-wait", type=int, default=300, metavar="S",
-                   help="seconds to measure before applying --frc (min. 120, default: 300)")
-    p.add_argument("--db", type=Path, default=None,
-                   help="SQLite database for storing measurements (optional)")
-    p.add_argument("--log-interval", type=int, default=60,
-                   help="aggregation interval for the database in seconds (default: 60)")
+    p.add_argument("--frc-wait", type=int, default=cfg["calibration"]["frc_wait"],
+                   metavar="S",
+                   help="seconds to measure before applying --frc (min. 120, "
+                        "default: %(default)s)")
+    p.add_argument("--db", type=Path, default=cfg["storage"]["db"],
+                   help="SQLite database for storing measurements (default: %(default)s)")
+    p.add_argument("--no-db", dest="db", action="store_const", const=None,
+                   help="don't store measurements, even if a database is configured")
+    p.add_argument("--log-interval", type=int, default=cfg["storage"]["log_interval"],
+                   help="aggregation interval for the database in seconds "
+                        "(default: %(default)s)")
     p.add_argument("-v", "--verbose", action="store_true", help="log measurements")
     args = p.parse_args()
+    if not 2 <= args.interval <= 1800:
+        p.error("--interval must be 2..1800 s")
+    if args.temp_offset is not None and args.temp_offset < 0:
+        p.error("--temp-offset must be >= 0 (the SCD30 can only subtract)")
     if args.frc is not None and args.frc_wait < 120:
         p.error("--frc-wait must be at least 120 s")
     return args
@@ -174,6 +193,7 @@ def main():
         set_altitude_comp(scd30, args.altitude)
     if args.temp_offset is not None:
         scd30.set_temperature_offset(args.temp_offset)
+        log.info("Temperature offset: %.2f °C", args.temp_offset)
     if args.asc is not None:
         scd30.set_auto_self_calibration(args.asc == "on")
     log.info("Automatic self-calibration: %s",

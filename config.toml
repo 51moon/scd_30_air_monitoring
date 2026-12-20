@@ -1,0 +1,48 @@
+# Central configuration for air_monitor.py and dashboard.py.
+#
+# Every value can still be overridden on the command line (e.g. --temp-offset 1.5).
+# For settings on your own Pi, copy this file to config.local.toml and change
+# only the values you need there: config.local.toml is read after this file,
+# is listed in .gitignore, and is never overwritten by `git pull`.
+#
+# Relative paths are relative to the directory of this file. A setting that
+# is commented out keeps its default; for the sensor settings that means
+# "leave the value stored in the sensor unchanged".
+
+[general]
+# time zone for the local time in the CSV export, e.g. "Europe/Berlin";
+# commented out = system time zone
+timezone = "Europe/Berlin"
+
+[sensor]
+i2c_port = 1
+# SCD30 measurement interval in s (2..1800)
+interval = 2
+# altitude above sea level in m for the CO2 compensation
+# altitude = 120
+# temperature offset in °C (self-heating); the sensor subtracts it from its
+# reading. 2.2 was determined against a reference thermometer.
+# Stored in the sensor; it replaces any offset set before.
+temp_offset = 2.2
+# automatic self-calibration: "on" or "off"
+asc = "off"
+
+[display]
+oled_address = 0x3C
+# rotate display: 0..3 (x 90°)
+rotate = 0
+
+[calibration]
+# seconds to measure before a forced recalibration (--frc) is applied (min. 120)
+frc_wait = 300
+
+[storage]
+# SQLite database; written by air_monitor.py, read by dashboard.py.
+# Commented out, air_monitor.py does not store measurements.
+db = "data/air.db"
+# aggregation interval for the database in s
+log_interval = 60
+
+[dashboard]
+host = "0.0.0.0"
+port = 8080
