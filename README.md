@@ -112,7 +112,7 @@ Notes:
 | `--frc`           | Forced recalibration to this CO2 value (ppm), then exit | – |
 | `--frc-wait`      | Seconds to measure before `--frc` is applied      | `300`   |
 | `--db`            | SQLite database for storing measurements          | –       |
-| `--log-interval`  | Averaging interval for the database in s          | `60`    |
+| `--log-interval`  | Aggregation interval for the database in s        | `60`    |
 | `-v`              | Log measurements                                  | off     |
 
 `--altitude`, `--temp-offset` and `--asc` are stored in the sensor itself and
@@ -185,7 +185,7 @@ flowchart TB
     subgraph pi["Raspberry Pi Zero"]
         subgraph mon["air-monitor.service"]
             scd30["SCD30<br/>CO2 · T · RH<br/>every 2 s"] --> oled["SH1106 OLED"]
-            scd30 --> agg["1-minute aggregation<br/>mean · min · max"]
+            scd30 --> agg["1-minute aggregation<br/>median · min · max"]
         end
         agg -->|"write, once a minute"| db[("SQLite (WAL)<br/>data/air.db")]
         subgraph dash["air-dashboard.service"]
@@ -198,7 +198,7 @@ flowchart TB
 
 With `--db data/air.db` (set in `air-monitor.service`), `air_monitor.py`
 collects the readings over `--log-interval` seconds (default 60) and writes
-one row per interval with mean, minimum and maximum of CO2, temperature and
+one row per interval with median, minimum and maximum of CO2, temperature and
 humidity. That is about 50 MB per year, written once a minute to spare the
 SD card.
 
@@ -206,11 +206,11 @@ The Pi Zero has no real-time clock: readings are only stored once the system
 clock has been set via NTP (a warning is logged until then).
 
 `dashboard.py` serves a web page with the current values and charts
-(mean as line, min–max as shaded band; 1 h to 1 year, CSV export) on
+(median as line, min–max as shaded band; 1 h to 1 year, CSV export) on
 port 8080. For longer ranges the data is combined into coarser steps
-(mean of the means, lowest minimum, highest maximum). Gaps without
+(median of the medians, lowest minimum, highest maximum). Gaps without
 measurements are bridged by a dashed grey line (linear interpolation
-between the last mean before and the first mean after the gap); the
+between the last median before and the first median after the gap); the
 tooltip there says "no measurement" and shows the interpolated value.
 This is only drawn in the browser: the API and the CSV export contain
 measured values only. It opens the database read-only

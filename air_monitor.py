@@ -6,7 +6,7 @@ Hardware: Raspberry Pi (32-bit OS), both devices on I2C bus 1
   SCD30  -> address 0x61
   SH1106 -> address 0x3C
 
-With --db the readings are also averaged per --log-interval and stored in
+With --db the readings are also aggregated (median, min, max) per --log-interval and stored in
 an SQLite database (see dashboard.py).
 """
 
@@ -126,7 +126,7 @@ def parse_args():
     p.add_argument("--db", type=Path, default=None,
                    help="SQLite database for storing measurements (optional)")
     p.add_argument("--log-interval", type=int, default=60,
-                   help="averaging interval for the database in seconds (default: 60)")
+                   help="aggregation interval for the database in seconds (default: 60)")
     p.add_argument("-v", "--verbose", action="store_true", help="log measurements")
     args = p.parse_args()
     if args.frc is not None and args.frc_wait < 120:
@@ -192,7 +192,7 @@ def main():
     aggregator = None
     if args.db is not None:
         aggregator = storage.Aggregator(storage.open_writer(args.db), args.log_interval)
-        log.info("Storing %d s averages in %s", args.log_interval, args.db)
+        log.info("Storing %d s medians in %s", args.log_interval, args.db)
         if not storage.clock_is_valid():
             log.warning("System clock not set yet (no NTP?), not storing until it is")
 

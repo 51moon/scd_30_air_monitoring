@@ -94,8 +94,8 @@ def create_app(db_path: Path, tz=None) -> Flask:
     def data():
         duration, step = parse_range()
         since = int(time.time()) - duration
-        # coarser steps: mean of the means, min of the minima, max of the maxima
-        agg = {"": "AVG", "_min": "MIN", "_max": "MAX"}
+        # coarser steps: median of the medians, min of the minima, max of the maxima
+        agg = {"": "MEDIAN", "_min": "MIN", "_max": "MAX"}
         exprs = [f"{agg[c[len(q):]]}({c})" for q in storage.QUANTITIES
                  for c in storage.COLUMNS if c.startswith(q)]
         rows = db().execute(

@@ -1,14 +1,16 @@
 """SQLite storage for SCD30 measurements.
 
-One row per interval (default: 1 minute) holding the mean of all sensor
-readings in that interval plus their minimum and maximum.
+One row per interval (default: 1 minute) holding the median of all sensor
+readings in that interval plus their minimum and maximum. The median is
+robust against single outliers (e.g. someone breathing at the sensor).
 """
 
 import sqlite3
+import statistics
 import time
 from pathlib import Path
 
-# measured quantities; each is stored as <name> (mean), <name>_min, <name>_max
+# measured quantities; each is stored as <name> (median), <name>_min, <name>_max
 QUANTITIES = ("co2", "temp", "rh")
 COLUMNS = tuple(f"{q}{s}" for q in QUANTITIES for s in ("", "_min", "_max"))
 
@@ -23,7 +25,7 @@ TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS measurements (
     ts       TEXT PRIMARY KEY,     -- start of the interval, ISO 8601 UTC
-    co2      REAL NOT NULL,        -- CO2 in ppm: mean, minimum, maximum
+    co2      REAL NOT NULL,        -- CO2 in ppm: median, minimum, maximum
     co2_min  REAL NOT NULL,
     co2_max  REAL NOT NULL,
     temp     REAL NOT NULL,        -- temperature in °C
@@ -72,10 +74,25 @@ def open_writer(path) -> sqlite3.Connection:
     return con
 
 
+class _Median:
+    """SQLite aggregate MEDIAN(x); SQLite has no built-in one."""
+
+    def __init__(self):
+        self.values = []
+
+    def step(self, value):
+        if value is not None:
+            self.values.append(value)
+
+    def finalize(self):
+        return statistics.median(self.values) if self.values else None
+
+
 def open_reader(path) -> sqlite3.Connection:
-    """Open an existing database read-only."""
+    """Open an existing database read-only (with a MEDIAN aggregate)."""
     con = sqlite3.connect(f"file:{Path(path).resolve()}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
+    con.create_aggregate("MEDIAN", 1, _Median)
     return con
 
 
@@ -84,7 +101,7 @@ def clock_is_valid(now=None) -> bool:
 
 
 class Aggregator:
-    """Collect sensor readings and write one averaged row per interval."""
+    """Collect sensor readings and write one row per interval (median, min, max)."""
 
     def __init__(self, con: sqlite3.Connection, interval: int = 60):
         self.con = con
@@ -110,7 +127,7 @@ class Aggregator:
         n = len(samples)
         values = []
         for series in zip(*samples):  # co2s, temps, rhs
-            values += [sum(series) / n, min(series), max(series)]
+            values += [statistics.median(series), min(series), max(series)]
         cols = ("ts",) + COLUMNS + ("n",)
         self.con.execute(
             f"INSERT OR REPLACE INTO measurements ({', '.join(cols)}) "
