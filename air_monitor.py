@@ -6,8 +6,11 @@ Hardware: Raspberry Pi (32-bit OS), both devices on I2C bus 1
   SCD30  -> address 0x61
   SH1106 -> address 0x3C
 
-With --db the readings are also averaged per --log-interval and stored in
-an SQLite database (see dashboard.py).
+If a database is configured (storage.db in config.toml, or --db), the readings
+are also aggregated (median, min, max) per log interval and stored in an
+SQLite database (see dashboard.py).
+
+Defaults for all options come from config.toml; command-line options override them.
 """
 
 import argparse
@@ -17,6 +20,7 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from luma.core.interface.serial import i2c
 from luma.core.render import canvas
@@ -24,11 +28,16 @@ from luma.oled.device import sh1106
 from PIL import ImageFont
 from scd30_i2c import SCD30
 
+import config
 import storage
 
 log = logging.getLogger("air_monitor")
 
 FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
+
+# SCD30 commands not wrapped by scd30-i2c (Sensirion interface description)
+CMD_ALTITUDE_COMP = 0x5102
+CMD_FORCED_RECAL = 0x5204
 
 
 def load_font(name: str, size: int):
@@ -49,7 +58,34 @@ def co2_rating(ppm: float) -> str:
     return "POOR"
 
 
-def draw(device, fonts, data):
+def set_altitude_comp(scd30, altitude: int):
+    """Set the altitude compensation (m above sea level, stored in the sensor)."""
+    scd30._send_command(CMD_ALTITUDE_COMP, num_response_words=0, arguments=[altitude])
+
+
+def force_recalibration(scd30, ppm: int):
+    """Forced recalibration (FRC): tell the sensor the current CO2 level.
+
+    The sensor must have been measuring for at least 2 minutes in a stable
+    environment. The correction is stored in the sensor.
+    """
+    scd30._send_command(CMD_FORCED_RECAL, num_response_words=0, arguments=[ppm])
+
+
+def get_recalibration_value(scd30):
+    """Read back the FRC reference value, or None on error."""
+    r = scd30._send_command(CMD_FORCED_RECAL)
+    return r[0] if r else None
+
+
+def co2_reference(value: str) -> int:
+    ppm = int(value)
+    if not 400 <= ppm <= 2000:
+        raise argparse.ArgumentTypeError("must be between 400 and 2000 ppm")
+    return ppm
+
+
+def draw(device, fonts, data, status=None):
     big, small = fonts
     with canvas(device) as d:
         if data is None:
@@ -63,7 +99,7 @@ def draw(device, fonts, data):
         d.text((device.width - 30, 4), "ppm", font=small, fill="white")
         d.text((device.width - 30, 18), "CO2", font=small, fill="white")
         # Rating
-        d.text((0, 32), co2_rating(co2), font=small, fill="white")
+        d.text((0, 32), status or co2_rating(co2), font=small, fill="white")
         # Separator
         d.line((0, 47, device.width, 47), fill="white")
         # Line 2: temperature and humidity
@@ -74,23 +110,81 @@ def draw(device, fonts, data):
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--port", type=int, default=1, help="I2C bus (default: 1)")
-    p.add_argument("--oled-address", type=lambda x: int(x, 0), default=0x3C,
-                   help="I2C address of the SH1106 (default: 0x3C)")
-    p.add_argument("--rotate", type=int, choices=range(4), default=0,
-                   help="rotate display: 0..3 (x 90°)")
-    p.add_argument("--interval", type=int, default=2,
-                   help="SCD30 measurement interval in seconds (2..1800, default: 2)")
-    p.add_argument("--altitude", type=int, default=None,
-                   help="altitude above sea level in m for CO2 compensation (optional)")
-    p.add_argument("--temp-offset", type=float, default=None,
-                   help="temperature offset in °C (self-heating, optional)")
-    p.add_argument("--db", type=Path, default=None,
-                   help="SQLite database for storing measurements (optional)")
-    p.add_argument("--log-interval", type=int, default=60,
-                   help="averaging interval for the database in seconds (default: 60)")
+    cfg = config.load_for(p)
+    sensor, display = cfg["sensor"], cfg["display"]
+    p.add_argument("--port", type=int, default=sensor["i2c_port"],
+                   help="I2C bus (default: %(default)s)")
+    p.add_argument("--oled-address", type=lambda x: int(x, 0),
+                   default=display["oled_address"],
+                   help=f"I2C address of the SH1106 (default: {display['oled_address']:#x})")
+    p.add_argument("--rotate", type=int, choices=range(4), default=display["rotate"],
+                   help="rotate display: 0..3 (x 90°, default: %(default)s)")
+    p.add_argument("--interval", type=int, default=sensor["interval"],
+                   help="SCD30 measurement interval in seconds (2..1800, default: %(default)s)")
+    p.add_argument("--altitude", type=int, default=sensor["altitude"],
+                   help="altitude above sea level in m for CO2 compensation "
+                        "(default: %(default)s)")
+    p.add_argument("--temp-offset", type=float, default=sensor["temp_offset"],
+                   help="temperature offset in °C (self-heating, default: %(default)s)")
+    p.add_argument("--asc", choices=("on", "off"), default=sensor["asc"],
+                   help="switch automatic self-calibration on/off (stored in the sensor, "
+                        "default: %(default)s)")
+    p.add_argument("--frc", type=co2_reference, default=None, metavar="PPM",
+                   help="forced recalibration to PPM (400..2000, outdoor air ~430), "
+                        "then exit")
+    p.add_argument("--frc-wait", type=int, default=cfg["calibration"]["frc_wait"],
+                   metavar="S",
+                   help="seconds to measure before applying --frc (min. 120, "
+                        "default: %(default)s)")
+    p.add_argument("--db", type=Path, default=cfg["storage"]["db"],
+                   help="SQLite database for storing measurements (default: %(default)s)")
+    p.add_argument("--no-db", dest="db", action="store_const", const=None,
+                   help="don't store measurements, even if a database is configured")
+    p.add_argument("--log-interval", type=int, default=cfg["storage"]["log_interval"],
+                   help="aggregation interval for the database in seconds "
+                        "(default: %(default)s)")
+    p.add_argument("--tz", default=cfg["general"]["timezone"], metavar="ZONE",
+                   help="time zone for the ts_local column in the database, e.g. "
+                        "Europe/Berlin (default: %(default)s, None = system time zone)")
     p.add_argument("-v", "--verbose", action="store_true", help="log measurements")
-    return p.parse_args()
+    args = p.parse_args()
+    if not 2 <= args.interval <= 1800:
+        p.error("--interval must be 2..1800 s")
+    if args.temp_offset is not None and args.temp_offset < 0:
+        p.error("--temp-offset must be >= 0 (the SCD30 can only subtract)")
+    if args.frc is not None and args.frc_wait < 120:
+        p.error("--frc-wait must be at least 120 s")
+    if args.tz is not None:
+        try:
+            args.tz = ZoneInfo(args.tz)
+        except (ZoneInfoNotFoundError, ValueError):
+            p.error(f"unknown time zone: {args.tz}")
+    return args
+
+
+def run_calibration(scd30, device, fonts, ppm: int, wait: int):
+    """Measure for `wait` seconds, then apply a forced recalibration to `ppm`."""
+    log.info("Calibration: measuring %d s, then setting %d ppm. "
+             "Keep the sensor in the reference air and don't breathe on it.", wait, ppm)
+    end = time.monotonic() + wait
+    last = None
+    while (left := end - time.monotonic()) > 0:
+        try:
+            if scd30.get_data_ready():
+                m = scd30.read_measurement()
+                if m is not None:
+                    last = m
+                    log.info("CO2 %.0f ppm, %d s left", m[0], left)
+        except OSError as e:
+            log.warning("I2C error: %s", e)
+        draw(device, fonts, last, status=f"cal. {left:.0f}s")
+        time.sleep(1)
+
+    if last is not None:
+        log.info("Last reading before calibration: %.0f ppm", last[0])
+    force_recalibration(scd30, ppm)
+    log.info("Forced recalibration to %d ppm applied (sensor reports %s)",
+             ppm, get_recalibration_value(scd30))
 
 
 def main():
@@ -105,16 +199,30 @@ def main():
     scd30 = SCD30()
     scd30.set_measurement_interval(args.interval)
     if args.altitude is not None:
-        scd30.set_altitude_comp(args.altitude)
+        set_altitude_comp(scd30, args.altitude)
     if args.temp_offset is not None:
         scd30.set_temperature_offset(args.temp_offset)
+        log.info("Temperature offset: %.2f °C", args.temp_offset)
+    if args.asc is not None:
+        scd30.set_auto_self_calibration(args.asc == "on")
+    log.info("Automatic self-calibration: %s",
+             {1: "on", 0: "off"}.get(scd30.get_auto_self_calibration_active(), "unknown"))
     scd30.start_periodic_measurement()
     log.info("SCD30 started, interval %d s", args.interval)
 
+    if args.frc is not None:
+        try:
+            run_calibration(scd30, device, fonts, args.frc, args.frc_wait)
+        except KeyboardInterrupt:
+            log.info("Calibration aborted, nothing changed")
+        device.cleanup()
+        return
+
     aggregator = None
     if args.db is not None:
-        aggregator = storage.Aggregator(storage.open_writer(args.db), args.log_interval)
-        log.info("Storing %d s averages in %s", args.log_interval, args.db)
+        aggregator = storage.Aggregator(storage.open_writer(args.db),
+                                        args.log_interval, args.tz)
+        log.info("Storing %d s medians in %s", args.log_interval, args.db)
         if not storage.clock_is_valid():
             log.warning("System clock not set yet (no NTP?), not storing until it is")
 

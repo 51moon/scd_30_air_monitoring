@@ -3,6 +3,8 @@
 
 Serves a single page (static/) plus a small JSON API. The database is opened
 read-only, so the dashboard can never interfere with the measurement logging.
+
+Defaults for all options come from config.toml; command-line options override them.
 """
 
 import argparse
@@ -10,10 +12,13 @@ import csv
 import io
 import logging
 import time
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory
 
+import config
 import storage
 
 log = logging.getLogger("dashboard")
@@ -38,7 +43,8 @@ RANGES = {
 }
 
 
-def create_app(db_path: Path) -> Flask:
+def create_app(db_path: Path, tz=None) -> Flask:
+    """tz: ZoneInfo for the CSV export's local time, None = system time zone."""
     app = Flask(__name__, static_folder=None)
 
     def db():
@@ -81,8 +87,8 @@ def create_app(db_path: Path) -> Flask:
     def data():
         duration, step = parse_range()
         since = int(time.time()) - duration
-        # coarser steps: mean of the means, min of the minima, max of the maxima
-        agg = {"": "AVG", "_min": "MIN", "_max": "MAX"}
+        # coarser steps: median of the medians, min of the minima, max of the maxima
+        agg = {"": "MEDIAN", "_min": "MIN", "_max": "MAX"}
         exprs = [f"{agg[c[len(q):]]}({c})" for q in storage.QUANTITIES
                  for c in storage.COLUMNS if c.startswith(q)]
         rows = db().execute(
@@ -102,18 +108,18 @@ def create_app(db_path: Path) -> Flask:
         duration, _ = parse_range()
         since = int(time.time()) - duration
         rows = db().execute(
-            f"SELECT ts, {', '.join(storage.COLUMNS)} FROM measurements "
+            f"SELECT {UNIX_TS}, ts, {', '.join(storage.COLUMNS)} FROM measurements "
             "WHERE ts >= ? ORDER BY ts", (storage.to_iso(since),))
         units = {"co2": "ppm", "temp": "c", "rh": "percent"}
-        header = ["time_utc"]
+        header = ["time_local", "time_utc"]
         for name in storage.COLUMNS:
             q, _, stat = name.partition("_")
             header.append(f"{q}_{stat + '_' if stat else ''}{units[q]}")
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(header)
-        for ts, *values in rows:
-            w.writerow([ts] + [round(v, 2) for v in values])
+        for unix, ts, *values in rows:
+            w.writerow([storage.to_local_iso(unix, tz), ts] + [round(v, 2) for v in values])
         return Response(buf.getvalue(), mimetype="text/csv", headers={
             "Content-Disposition": "attachment; filename=air_quality.csv"})
 
@@ -123,20 +129,36 @@ def create_app(db_path: Path) -> Flask:
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--db", type=Path, default=Path("data/air.db"),
-                   help="SQLite database written by air_monitor.py (default: data/air.db)")
-    p.add_argument("--host", default="0.0.0.0", help="listen address (default: 0.0.0.0)")
-    p.add_argument("--port", type=int, default=8080, help="listen port (default: 8080)")
-    return p.parse_args()
+    cfg = config.load_for(p)
+    dash = cfg["dashboard"]
+    p.add_argument("--db", type=Path,
+                   default=cfg["storage"]["db"] or config.BASE_DIR / "data" / "air.db",
+                   help="SQLite database written by air_monitor.py (default: %(default)s)")
+    p.add_argument("--host", default=dash["host"],
+                   help="listen address (default: %(default)s)")
+    p.add_argument("--port", type=int, default=dash["port"],
+                   help="listen port (default: %(default)s)")
+    p.add_argument("--tz", default=cfg["general"]["timezone"], metavar="ZONE",
+                   help="time zone for the local time in the CSV export, e.g. "
+                        "Europe/Berlin (default: %(default)s, None = system time zone)")
+    args = p.parse_args()
+    if args.tz is not None:
+        try:
+            args.tz = ZoneInfo(args.tz)
+        except (ZoneInfoNotFoundError, ValueError):
+            p.error(f"unknown time zone: {args.tz}")
+    return args
 
 
 def main():
     args = parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    app = create_app(args.db)
+    app = create_app(args.db, args.tz)
 
     from waitress import serve
     log.info("Dashboard on http://%s:%d (database %s)", args.host, args.port, args.db)
+    log.info("CSV export local time zone: %s",
+             args.tz or f"system ({datetime.now().astimezone().tzname()})")
     serve(app, host=args.host, port=args.port, threads=2)
 
 

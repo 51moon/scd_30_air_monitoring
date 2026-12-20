@@ -86,8 +86,8 @@ function timeTicks(t0, t1, maxTicks) {
 // ------------------------------------------------------------------ chart
 
 /**
- * Mean as a line, min..max as a shaded band.
- * opts: {ts, step, t0, t1, mean: [], min: [], max: [], include: [y...],
+ * Median as a line, min..max as a shaded band.
+ * opts: {ts, step, t0, t1, median: [], min: [], max: [], include: [y...],
  *        thresholds: [{y, color}], decimals, unit}
  */
 function drawChart(container, opts) {
@@ -151,10 +151,10 @@ function drawChart(container, opts) {
     // band: along the maxima, then back along the minima
     band += "M" + seg.map((i) => pt(i, opts.max[i])).join("L")
           + "L" + seg.slice().reverse().map((i) => pt(i, opts.min[i])).join("L") + "Z";
-    line += "M" + seg.map((i) => pt(i, opts.mean[i])).join("L");
+    line += "M" + seg.map((i) => pt(i, opts.median[i])).join("L");
   }
-  // gaps between segments: dashed straight line between the last mean before
-  // and the first mean after the gap, so the curve stays readable but is
+  // gaps between segments: dashed straight line between the last median before
+  // and the first median after the gap, so the curve stays readable but is
   // clearly marked as interpolated, not measured
   const gaps = [];
   for (let k = 1; k < segments.length; k++) {
@@ -165,7 +165,7 @@ function drawChart(container, opts) {
   el("path", { class: "series", d: line }, svg);
   if (gaps.length) {
     el("path", { class: "series interpolated",
-                 d: gaps.map(([a, b]) => `M${pt(a, opts.mean[a])}L${pt(b, opts.mean[b])}`).join("") }, svg);
+                 d: gaps.map(([a, b]) => `M${pt(a, opts.median[a])}L${pt(b, opts.median[b])}`).join("") }, svg);
   }
 
   // hover: vertical cursor + tooltip with the nearest point
@@ -184,14 +184,14 @@ function drawChart(container, opts) {
       const w = (t - opts.ts[a]) / (opts.ts[b] - opts.ts[a]);
       px = x(t);
       tip.textContent = `${fmtTime(t, withDate)} · no measurement`
-        + ` · interpolated ≈ ${f(opts.mean[a] + w * (opts.mean[b] - opts.mean[a]))} ${opts.unit}`;
+        + ` · interpolated ≈ ${f(opts.median[a] + w * (opts.median[b] - opts.median[a]))} ${opts.unit}`;
     } else if (t > opts.ts[b] && opts.t1 - opts.ts[b] > gap) {
       px = x(Math.min(t, opts.t1));
       tip.textContent = `${fmtTime(t, withDate)} · no measurement`;
     } else {
       const i = Math.abs(opts.ts[a] - t) < Math.abs(opts.ts[b] - t) ? a : b;
       px = x(opts.ts[i]);
-      tip.textContent = `${fmtTime(opts.ts[i], withDate)} · Ø ${f(opts.mean[i])} ${opts.unit}`
+      tip.textContent = `${fmtTime(opts.ts[i], withDate)} · median ${f(opts.median[i])} ${opts.unit}`
         + ` (${f(opts.min[i])} – ${f(opts.max[i])})`;
     }
     cursor.setAttribute("x1", px); cursor.setAttribute("x2", px);
@@ -234,17 +234,17 @@ function renderCharts() {
   const base = { ts: d.ts, step: d.step, t0: d.since, t1: Date.now() / 1000 };
   const css = getComputedStyle(document.documentElement);
   drawChart(document.getElementById("chart-co2"), {
-    ...base, mean: d.co2, min: d.co2_min, max: d.co2_max,
+    ...base, median: d.co2, min: d.co2_min, max: d.co2_max,
     include: [400, 1100],
     thresholds: [{ y: 1000, color: css.getPropertyValue("--warn") },
                  { y: 2000, color: css.getPropertyValue("--bad") }],
     decimals: 0, unit: "ppm",
   });
   drawChart(document.getElementById("chart-temp"), {
-    ...base, mean: d.temp, min: d.temp_min, max: d.temp_max, decimals: 1, unit: "°C",
+    ...base, median: d.temp, min: d.temp_min, max: d.temp_max, decimals: 1, unit: "°C",
   });
   drawChart(document.getElementById("chart-rh"), {
-    ...base, mean: d.rh, min: d.rh_min, max: d.rh_max, include: [40, 60],
+    ...base, median: d.rh, min: d.rh_min, max: d.rh_max, include: [40, 60],
     thresholds: [{ y: 40, color: css.getPropertyValue("--good") },
                  { y: 60, color: css.getPropertyValue("--good") }],
     decimals: 0, unit: "%",

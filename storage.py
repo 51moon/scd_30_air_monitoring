@@ -1,14 +1,17 @@
 """SQLite storage for SCD30 measurements.
 
-One row per interval (default: 1 minute) holding the mean of all sensor
-readings in that interval plus their minimum and maximum.
+One row per interval (default: 1 minute) holding the median of all sensor
+readings in that interval plus their minimum and maximum. The median is
+robust against single outliers (e.g. someone breathing at the sensor).
 """
 
 import sqlite3
+import statistics
 import time
+from datetime import datetime
 from pathlib import Path
 
-# measured quantities; each is stored as <name> (mean), <name>_min, <name>_max
+# measured quantities; each is stored as <name> (median), <name>_min, <name>_max
 QUANTITIES = ("co2", "temp", "rh")
 COLUMNS = tuple(f"{q}{s}" for q in QUANTITIES for s in ("", "_min", "_max"))
 
@@ -17,13 +20,16 @@ COLUMNS = tuple(f"{q}{s}" for q in QUANTITIES for s in ("", "_min", "_max"))
 MIN_VALID_TIME = 1704067200  # 2024-01-01 00:00 UTC
 
 # timestamps are stored as ISO 8601 text in UTC, e.g. 2026-12-04T08:42:00Z;
-# this fixed-width form sorts (and compares) correctly as plain text
+# this fixed-width form sorts (and compares) correctly as plain text.
+# ts_local holds the same instant as local time with UTC offset, e.g.
+# 2026-12-04T09:42:00+01:00, for reading the database directly; ts stays the key.
 TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS measurements (
     ts       TEXT PRIMARY KEY,     -- start of the interval, ISO 8601 UTC
-    co2      REAL NOT NULL,        -- CO2 in ppm: mean, minimum, maximum
+    ts_local TEXT,                 -- the same, ISO 8601 local time with UTC offset
+    co2      REAL NOT NULL,        -- CO2 in ppm: median, minimum, maximum
     co2_min  REAL NOT NULL,
     co2_max  REAL NOT NULL,
     temp     REAL NOT NULL,        -- temperature in °C
@@ -42,21 +48,14 @@ def to_iso(t: float) -> str:
     return time.strftime(TS_FORMAT, time.gmtime(t))
 
 
-def _migrate_unix_ts(con: sqlite3.Connection) -> None:
-    """Convert a database from Unix-time INTEGER ts to ISO 8601 TEXT ts."""
-    cols = {r[1]: r[2] for r in con.execute("PRAGMA table_info(measurements)")}
-    if cols.get("ts", "").upper() != "INTEGER":
-        return
-    names = ", ".join(COLUMNS + ("n",))
-    with con:  # one transaction: a crash leaves the old table untouched
-        con.execute("BEGIN")
-        con.execute("ALTER TABLE measurements RENAME TO measurements_old")
-        con.execute(SCHEMA)
-        con.execute(
-            f"INSERT INTO measurements (ts, {names}) "
-            f"SELECT strftime('{TS_FORMAT}', ts, 'unixepoch'), {names} "
-            "FROM measurements_old")
-        con.execute("DROP TABLE measurements_old")
+def to_local_iso(t: float, tz=None) -> str:
+    """Unix time -> ISO 8601 local time with UTC offset, e.g. 2026-12-04T09:42:00+01:00.
+
+    tz=None uses the system time zone. The offset is looked up per timestamp,
+    so summer and winter time are both correct.
+    """
+    d = datetime.fromtimestamp(t, tz) if tz is not None else datetime.fromtimestamp(t).astimezone()
+    return d.isoformat(timespec="seconds")
 
 
 def open_writer(path) -> sqlite3.Connection:
@@ -66,16 +65,30 @@ def open_writer(path) -> sqlite3.Connection:
     con = sqlite3.connect(path)
     con.execute("PRAGMA journal_mode=WAL")    # readers don't block the writer
     con.execute("PRAGMA synchronous=NORMAL")  # fewer fsyncs, spares the SD card
-    _migrate_unix_ts(con)
     con.executescript(SCHEMA)
     con.commit()
     return con
 
 
+class _Median:
+    """SQLite aggregate MEDIAN(x); SQLite has no built-in one."""
+
+    def __init__(self):
+        self.values = []
+
+    def step(self, value):
+        if value is not None:
+            self.values.append(value)
+
+    def finalize(self):
+        return statistics.median(self.values) if self.values else None
+
+
 def open_reader(path) -> sqlite3.Connection:
-    """Open an existing database read-only."""
+    """Open an existing database read-only (with a MEDIAN aggregate)."""
     con = sqlite3.connect(f"file:{Path(path).resolve()}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
+    con.create_aggregate("MEDIAN", 1, _Median)
     return con
 
 
@@ -84,11 +97,13 @@ def clock_is_valid(now=None) -> bool:
 
 
 class Aggregator:
-    """Collect sensor readings and write one averaged row per interval."""
+    """Collect sensor readings and write one row per interval (median, min, max)."""
 
-    def __init__(self, con: sqlite3.Connection, interval: int = 60):
+    def __init__(self, con: sqlite3.Connection, interval: int = 60, tz=None):
+        """tz: ZoneInfo for the ts_local column, None = system time zone."""
         self.con = con
         self.interval = interval
+        self.tz = tz
         self.bucket = None
         self.samples = []
 
@@ -110,10 +125,10 @@ class Aggregator:
         n = len(samples)
         values = []
         for series in zip(*samples):  # co2s, temps, rhs
-            values += [sum(series) / n, min(series), max(series)]
-        cols = ("ts",) + COLUMNS + ("n",)
+            values += [statistics.median(series), min(series), max(series)]
+        cols = ("ts", "ts_local") + COLUMNS + ("n",)
         self.con.execute(
             f"INSERT OR REPLACE INTO measurements ({', '.join(cols)}) "
             f"VALUES ({', '.join('?' * len(cols))})",
-            (to_iso(self.bucket), *values, n))
+            (to_iso(self.bucket), to_local_iso(self.bucket, self.tz), *values, n))
         self.con.commit()
