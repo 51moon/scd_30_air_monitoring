@@ -325,8 +325,7 @@ The database stores all timestamps in UTC (`2026-12-04T08:42:00Z`), so they
 stay unambiguous across the summer/winter time change. For reading the
 database directly, a second column `ts_local` holds the same instant as local
 time with UTC offset (`2026-12-04T09:42:00+01:00`), in the time zone of
-`air_monitor.py` (`general.timezone` or `--tz`); existing databases get the
-column, filled for all old rows, on the next start. The browser shows
+`air_monitor.py` (`general.timezone` or `--tz`). The browser shows
 local time. The CSV export has two time columns: `time_local` (e.g.
 `2026-12-04T09:42:00+01:00`) and `time_utc`. The local time uses the Pi's
 system time zone (set it with `sudo raspi-config` → *Localisation Options* →

@@ -220,7 +220,7 @@ def main():
 
     aggregator = None
     if args.db is not None:
-        aggregator = storage.Aggregator(storage.open_writer(args.db, args.tz),
+        aggregator = storage.Aggregator(storage.open_writer(args.db),
                                         args.log_interval, args.tz)
         log.info("Storing %d s medians in %s", args.log_interval, args.db)
         if not storage.clock_is_valid():

@@ -5,7 +5,6 @@ readings in that interval plus their minimum and maximum. The median is
 robust against single outliers (e.g. someone breathing at the sensor).
 """
 
-import calendar
 import sqlite3
 import statistics
 import time
@@ -49,11 +48,6 @@ def to_iso(t: float) -> str:
     return time.strftime(TS_FORMAT, time.gmtime(t))
 
 
-def from_iso(ts: str) -> int:
-    """Stored timestamp -> Unix time."""
-    return calendar.timegm(time.strptime(ts, TS_FORMAT))
-
-
 def to_local_iso(t: float, tz=None) -> str:
     """Unix time -> ISO 8601 local time with UTC offset, e.g. 2026-12-04T09:42:00+01:00.
 
@@ -64,49 +58,14 @@ def to_local_iso(t: float, tz=None) -> str:
     return d.isoformat(timespec="seconds")
 
 
-def _migrate_unix_ts(con: sqlite3.Connection) -> None:
-    """Convert a database from Unix-time INTEGER ts to ISO 8601 TEXT ts."""
-    cols = {r[1]: r[2] for r in con.execute("PRAGMA table_info(measurements)")}
-    if cols.get("ts", "").upper() != "INTEGER":
-        return
-    names = ", ".join(COLUMNS + ("n",))
-    with con:  # one transaction: a crash leaves the old table untouched
-        con.execute("BEGIN")
-        con.execute("ALTER TABLE measurements RENAME TO measurements_old")
-        con.execute(SCHEMA)
-        con.execute(
-            f"INSERT INTO measurements (ts, {names}) "
-            f"SELECT strftime('{TS_FORMAT}', ts, 'unixepoch'), {names} "
-            "FROM measurements_old")
-        con.execute("DROP TABLE measurements_old")
-
-
-def _migrate_ts_local(con: sqlite3.Connection, tz=None) -> None:
-    """Add the ts_local column if missing and fill it for rows that lack it."""
-    cols = {r[1] for r in con.execute("PRAGMA table_info(measurements)")}
-    with con:
-        if "ts_local" not in cols:
-            con.execute("ALTER TABLE measurements ADD COLUMN ts_local TEXT")
-        rows = con.execute(
-            "SELECT ts FROM measurements WHERE ts_local IS NULL").fetchall()
-        con.executemany(
-            "UPDATE measurements SET ts_local = ? WHERE ts = ?",
-            ((to_local_iso(from_iso(ts), tz), ts) for ts, in rows))
-
-
-def open_writer(path, tz=None) -> sqlite3.Connection:
-    """Open (and create if needed) the database for writing.
-
-    tz: ZoneInfo for the ts_local column, None = system time zone.
-    """
+def open_writer(path) -> sqlite3.Connection:
+    """Open (and create if needed) the database for writing."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
     con.execute("PRAGMA journal_mode=WAL")    # readers don't block the writer
     con.execute("PRAGMA synchronous=NORMAL")  # fewer fsyncs, spares the SD card
-    _migrate_unix_ts(con)
     con.executescript(SCHEMA)
-    _migrate_ts_local(con, tz)
     con.commit()
     return con
 
