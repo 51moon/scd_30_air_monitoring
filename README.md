@@ -105,7 +105,7 @@ All settings live in one file, [`config.toml`](config.toml), which both
 
 | Setting                  | Meaning                                              | In `config.toml` |
 |--------------------------|------------------------------------------------------|------------------|
-| `general.timezone`       | Time zone for the local time in the CSV export       | `Europe/Berlin`  |
+| `general.timezone`       | Time zone for the local time (CSV export, `ts_local`) | `Europe/Berlin`  |
 | `sensor.i2c_port`        | I2C bus                                              | `1`              |
 | `sensor.interval`        | SCD30 measurement interval in s (2–1800)             | `2`              |
 | `sensor.altitude`        | Altitude above sea level in m (CO2 compensation)     | not set          |
@@ -152,6 +152,7 @@ the values currently in effect. `--config FILE` reads another file (and
 | `--frc-wait`      | `calibration.frc_wait`  |
 | `--db` / `--no-db`| `storage.db`            |
 | `--log-interval`  | `storage.log_interval`  |
+| `--tz`            | `general.timezone`      |
 | `-v`              | Log measurements (off by default) |
 
 `dashboard.py` accepts `--db`, `--host`, `--port` and `--tz`
@@ -321,7 +322,11 @@ reads it. Don't pass `--db` in only one of the `ExecStart=` lines.
 | `/api/export.csv?range=30d`      | stored rows of the range as CSV             |
 
 The database stores all timestamps in UTC (`2026-12-04T08:42:00Z`), so they
-stay unambiguous across the summer/winter time change. The browser shows
+stay unambiguous across the summer/winter time change. For reading the
+database directly, a second column `ts_local` holds the same instant as local
+time with UTC offset (`2026-12-04T09:42:00+01:00`), in the time zone of
+`air_monitor.py` (`general.timezone` or `--tz`); existing databases get the
+column, filled for all old rows, on the next start. The browser shows
 local time. The CSV export has two time columns: `time_local` (e.g.
 `2026-12-04T09:42:00+01:00`) and `time_utc`. The local time uses the Pi's
 system time zone (set it with `sudo raspi-config` → *Localisation Options* →

@@ -43,16 +43,6 @@ RANGES = {
 }
 
 
-def local_time(t: int, tz=None) -> str:
-    """Unix time -> ISO 8601 local time with UTC offset, e.g. 2026-12-04T09:42:00+01:00.
-
-    tz=None uses the system time zone. The offset is looked up per timestamp,
-    so summer and winter time are both correct.
-    """
-    d = datetime.fromtimestamp(t, tz) if tz is not None else datetime.fromtimestamp(t).astimezone()
-    return d.isoformat(timespec="seconds")
-
-
 def create_app(db_path: Path, tz=None) -> Flask:
     """tz: ZoneInfo for the CSV export's local time, None = system time zone."""
     app = Flask(__name__, static_folder=None)
@@ -129,7 +119,7 @@ def create_app(db_path: Path, tz=None) -> Flask:
         w = csv.writer(buf)
         w.writerow(header)
         for unix, ts, *values in rows:
-            w.writerow([local_time(unix, tz), ts] + [round(v, 2) for v in values])
+            w.writerow([storage.to_local_iso(unix, tz), ts] + [round(v, 2) for v in values])
         return Response(buf.getvalue(), mimetype="text/csv", headers={
             "Content-Disposition": "attachment; filename=air_quality.csv"})
 

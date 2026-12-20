@@ -20,6 +20,7 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from luma.core.interface.serial import i2c
 from luma.core.render import canvas
@@ -142,6 +143,9 @@ def parse_args():
     p.add_argument("--log-interval", type=int, default=cfg["storage"]["log_interval"],
                    help="aggregation interval for the database in seconds "
                         "(default: %(default)s)")
+    p.add_argument("--tz", default=cfg["general"]["timezone"], metavar="ZONE",
+                   help="time zone for the ts_local column in the database, e.g. "
+                        "Europe/Berlin (default: %(default)s, None = system time zone)")
     p.add_argument("-v", "--verbose", action="store_true", help="log measurements")
     args = p.parse_args()
     if not 2 <= args.interval <= 1800:
@@ -150,6 +154,11 @@ def parse_args():
         p.error("--temp-offset must be >= 0 (the SCD30 can only subtract)")
     if args.frc is not None and args.frc_wait < 120:
         p.error("--frc-wait must be at least 120 s")
+    if args.tz is not None:
+        try:
+            args.tz = ZoneInfo(args.tz)
+        except (ZoneInfoNotFoundError, ValueError):
+            p.error(f"unknown time zone: {args.tz}")
     return args
 
 
@@ -211,7 +220,8 @@ def main():
 
     aggregator = None
     if args.db is not None:
-        aggregator = storage.Aggregator(storage.open_writer(args.db), args.log_interval)
+        aggregator = storage.Aggregator(storage.open_writer(args.db, args.tz),
+                                        args.log_interval, args.tz)
         log.info("Storing %d s medians in %s", args.log_interval, args.db)
         if not storage.clock_is_valid():
             log.warning("System clock not set yet (no NTP?), not storing until it is")

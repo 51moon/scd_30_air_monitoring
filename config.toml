@@ -10,7 +10,8 @@
 # "leave the value stored in the sensor unchanged".
 
 [general]
-# time zone for the local time in the CSV export, e.g. "Europe/Berlin";
+# time zone for the local time in the CSV export and in the database's
+# ts_local column, e.g. "Europe/Berlin";
 # commented out = system time zone
 timezone = "Europe/Berlin"
 
